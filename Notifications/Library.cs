@@ -1,19 +1,17 @@
 ﻿using System;
 using System.Linq;
-using BepInEx;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace MonoSandbox.Notifications
 {
-    [BepInPlugin("org.gorillatag.lars.notifications2", "NotificationLibrary", "1.0.5")]
-    public class NotifiLib : BaseUnityPlugin
+    public class NotifiLib : MonoBehaviour
     {
         public static Font currentFont = Resources.GetBuiltinResource<Font>("Arial.ttf");
         
         private void Awake()
         {
-            base.Logger.LogInfo("Plugin NotificationLibrary is loaded!");
+            Console.WriteLine("Plugin NotificationLibrary is loaded!");
         }
 
         private bool Init()
@@ -22,7 +20,7 @@ namespace MonoSandbox.Notifications
 
             if (MainCamera == null)
             {
-                Logger.LogWarning("NotificationLibrary: Main Camera not found.");
+                Console.WriteLine("NotificationLibrary: Main Camera not found.");
                 return false;
             }
 
@@ -30,7 +28,7 @@ namespace MonoSandbox.Notifications
 
             if (camera == null)
             {
-                Logger.LogWarning("NotificationLibrary: Main Camera has no Camera component.");
+                Console.WriteLine("NotificationLibrary: Main Camera has no Camera component.");
                 return false;
             }
 
@@ -149,7 +147,6 @@ namespace MonoSandbox.Notifications
 
         public static void ClearAllNotifications()
         {
-            //NotifiLib.NotifiText.text = "<color=grey>[</color><color=green>SUCCESS</color><color=grey>]</color> <color=white>Notifications cleared.</color>" + Environment.NewLine;
             NotifiLib.NotifiText.text = "";
         }
 

@@ -148,6 +148,12 @@ public class Main : BaseUnityPlugin
     Plugin.DisableCosmetics();
     this.endDeathSoundTime = Time.time + 5.265f;
     Plugin.Ragdoll = Plugin.LoadAsset("ragdoll");
+    foreach (Rigidbody rb in Plugin.Ragdoll.GetComponentsInChildren<Rigidbody>())
+    {
+      rb.gameObject.layer = (int) UnityLayer.GorillaThrowable;
+      rb.excludeLayers = TungTung.TungFactory.PlayerLayersMask;
+      rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+    }
     Plugin.Ragdoll.transform.Find("Stand/Gorilla Rig/body").transform.position = VRRig.LocalRig.transform.Find("rig/body_pivot").position;
     Plugin.Ragdoll.transform.Find("Stand/Gorilla Rig/body").transform.rotation = VRRig.LocalRig.transform.Find("rig/body_pivot").rotation;
     Plugin.Ragdoll.transform.Find("Stand/Gorilla Rig/body/shoulder.L/upper_arm.L/forearm.L/hand.L").transform.position = VRRig.LocalRig.leftHand.rigTarget.transform.position;
@@ -233,15 +239,6 @@ public class Main : BaseUnityPlugin
     ((MonoBehaviour) this).StopCoroutine(thisCoroutine);
   }
 
-  public Vector2 GetLeftJoystickAxis()
-  {
-    if (this.IsSteam)
-      return SteamVR_Actions.gorillaTag_LeftJoystick2DAxis.GetAxis((SteamVR_Input_Sources) 1);
-    Vector2 leftJoystickAxis;
-    ControllerInputPoller.instance.leftControllerDevice.TryGetFeatureValue(CommonUsages.primary2DAxis, out leftJoystickAxis);
-    return leftJoystickAxis;
-  }
-
   public void Update()
   {
     if ((Object) GTPlayer.Instance == (Object) null)
@@ -275,6 +272,7 @@ public class Main : BaseUnityPlugin
     {
       if (!((Object) Plugin.Ragdoll != (Object) null))
         return;
+      MonoSandbox.Behaviours.Managers.UtilsManager.CreateBalls();
       this.UpdateRigPos();
     }
     else if ((Object) Plugin.Ragdoll != (Object) null)
@@ -375,12 +373,12 @@ public class Main : BaseUnityPlugin
   public void OnGUI()
   {
     GUI.color = new Color(1f, 1f, 1f, 0.15f);
-    GUI.Label(new Rect(0.0f, (float) Screen.height - 20f, (float) Screen.width, 20f), "Ragdoll Settings");
+    GUI.Label(new Rect(0.0f, (float) Screen.height - 20f, (float) Screen.width, 20f), "MonoSandbox Settings");
     GUI.color = Color.white;
     if (Plugin.showHintText && !Plugin.showGui)
     {
       GUI.color = new Color(1f, 1f, 1f, 0.3f);
-      GUI.Label(new Rect((float) ((double) Screen.width / 2.0 - 150.0), 10f, 300f, 30f), "press z to open ragdoll settings");
+      GUI.Label(new Rect((float) ((double) Screen.width / 2.0 - 150.0), 10f, 300f, 30f), "press z to open settings");
       GUI.color = Color.white;
     }
     if (!Plugin.showGui)
@@ -389,7 +387,7 @@ public class Main : BaseUnityPlugin
     float height = 200f;
     float x = (float) ((double) Screen.width / 2.0 - (double) width / 2.0);
     float y = (float) ((double) Screen.height / 2.0 - (double) height / 2.0);
-    GUI.Box(new Rect(x, y, width, height), "Ragdoll Settings");
+    GUI.Box(new Rect(x, y, width, height), "Settings");
     Plugin.showHintText = GUI.Toggle(new Rect(x + 20f, y + 30, width - 40f, 30f), Plugin.showHintText, " Show Hint Text");
     Plugin.ragdollVelocityEnabled = GUI.Toggle(new Rect(x + 20f, y + 60, width - 40f, 30f), Plugin.ragdollVelocityEnabled, " Ragdoll Velocity");
     Plugin.freeMoveEnabled = GUI.Toggle(new Rect(x + 20f, y + 90f, width - 40f, 30f), Plugin.freeMoveEnabled, " Free Move (walk while ragdolled)");

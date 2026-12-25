@@ -17,7 +17,7 @@ public class RagdollManager : PlacementHandling
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Ragdoll", (point, normal, args) => SpawnRagdollObject(point, (bool)args[0]));
+        SandboxObjects.RegisterFactory("Ragdoll", (point, normal, args) => SpawnRagdollObject(point, (bool)args[0]));
     }
 
     public override GameObject CursorRef
@@ -42,8 +42,7 @@ public class RagdollManager : PlacementHandling
     {
         base.Activated(hitInfo);
 
-        GameObject obj = SpawnRagdollObject(hitInfo.point, UseGorilla);
-        SandboxNetworking.BroadcastSpawn(obj, "Ragdoll", hitInfo.point, hitInfo.normal, new object[] { UseGorilla });
+        SandboxNetworking.Spawn("Ragdoll", hitInfo.point, hitInfo.normal, UseGorilla);
     }
     
     public GameObject SpawnRagdollObject(Vector3 point, bool useGorilla)
@@ -60,16 +59,6 @@ public class RagdollManager : PlacementHandling
                 g.gameObject.layer = 8;
                 g.name = string.Concat(g.name, "MonoObject");
 
-                // Add Rigidbody to each part
-                if (g.GetComponent<Rigidbody>() == null)
-                {
-                    Rigidbody rb = g.gameObject.AddComponent<Rigidbody>();
-                    rb.mass = 1f;
-                    rb.drag = 0.5f;
-                    rb.angularDrag = 0.5f;
-                }
-
-                // Keep existing mesh colliders but ensure they're properly configured
                 MeshCollider mc = g.GetComponent<MeshCollider>();
                 if (mc != null)
                 {
@@ -81,20 +70,10 @@ public class RagdollManager : PlacementHandling
         }
         else
         {
-            // For body ragdoll - keep mesh colliders
             foreach (Transform g in Ragdoll.transform.GetChild(0).GetComponentsInChildren<Transform>())
             {
                 g.gameObject.layer = 8;
                 g.name = string.Concat(g.name, "MonoObject");
-
-                // Add Rigidbody to each part
-                if (g.GetComponent<Rigidbody>() == null)
-                {
-                    Rigidbody rb = g.gameObject.AddComponent<Rigidbody>();
-                    rb.mass = 1f;
-                    rb.drag = 0.5f;
-                    rb.angularDrag = 0.5f;
-                }
             }
 
             Ragdoll.transform.position = point + new Vector3(0f, 0.6f, 0f);
@@ -109,12 +88,9 @@ public class RagdollManager : PlacementHandling
             Ragdoll.transform.GetChild(1).GetComponent<Renderer>().material.color = Color.grey;
         }
         
-        if (Ragdoll.GetComponent<Rigidbody>() == null)
+        foreach (Rigidbody rb in Ragdoll.GetComponentsInChildren<Rigidbody>())
         {
-            Rigidbody rb = Ragdoll.AddComponent<Rigidbody>();
-            rb.mass = 5f;
-            rb.drag = 0.5f;
-            rb.angularDrag = 0.5f;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
         }
 
         return Ragdoll;

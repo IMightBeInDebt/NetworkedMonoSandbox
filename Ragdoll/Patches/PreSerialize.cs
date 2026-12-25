@@ -12,28 +12,6 @@ namespace Patches;
 [HarmonyPatch(typeof (PhotonNetwork), "RunViewUpdate")]
 public class PreSerialize
 {
-  /*
-  public static void Prefix()
-  {
-    if (!Plugin.isDead || !((Object) Plugin.Ragdoll != (Object) null))
-      return;
-    Plugin.SyncRigToRagdoll(VRRig.LocalRig);
-    if (!Plugin.freeMoveEnabled)
-    {
-      Transform transform = Plugin.Ragdoll.transform.Find("Stand/Gorilla Rig/body");
-      if ((Object) transform != (Object) null)
-      {
-        GorillaTagger.Instance.transform.position = Plugin.World2Player(transform.position + Plugin.startForward * 2f + new Vector3(0.0f, 2f, 0.0f));
-        GorillaTagger.Instance.leftHandTransform.position = GorillaTagger.Instance.bodyCollider.transform.position;
-        GorillaTagger.Instance.rightHandTransform.position = GorillaTagger.Instance.bodyCollider.transform.position;
-      }
-    }
-    
-    if (!Plugin.isDead) return;
-    Debug.Log($"[Ragdoll] pre-serialize pos: tagger={GorillaTagger.Instance.transform.position}, VRRig={VRRig.LocalRig.transform.position}");
-  }
-*/
-  
   public static void Prefix()
   {
     if (!Plugin.isDead || !((Object) Plugin.Ragdoll != (Object) null))

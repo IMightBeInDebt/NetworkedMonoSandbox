@@ -1,495 +1,200 @@
-using ExitGames.Client.Photon;
+using System.Collections.Generic;
+using GorillaLocomotion;
+using MonoSandbox;
 using MonoSandbox.Behaviours;
 using MonoSandbox.Networking;
-using Photon.Pun;
-using Photon.Realtime;
-using System;
-using System.Collections;
-using MonoSandbox;
 using UnityEngine;
-using UnityEngine.XR;
 
-public class WeaponManager : MonoBehaviour, IOnEventCallback
+public class WeaponManager : MonoBehaviour
 {
+    private struct Gun
+    {
+        public float Cooldown, Recoil, Force, Radius, HitSize;
+    }
+
+    private const int MelonCannon = 2, LaserGun = 4, BananaGun = 5;
+
+    private static readonly Gun[] Guns =
+    {
+        new Gun { Cooldown = 0.5f, Force = 600f, Radius = 3f, HitSize = 0.6f },                   // Revolver
+        new Gun { Cooldown = 0.75f, Recoil = 2200f, Force = 900f, Radius = 4f, HitSize = 0.8f },  // Shotgun
+        new Gun { Cooldown = 1.25f },                                                             // Melon Cannon
+        new Gun { Cooldown = 1.25f, Recoil = 4500f, Force = 1000f, Radius = 4f, HitSize = 0.8f }, // Sniper
+        new Gun { Cooldown = 1.25f, Recoil = 4500f },                                             // Laser Gun
+        new Gun { Cooldown = 0.5f, Force = 650f, Radius = 3f, HitSize = 0.6f },                   // Banana Gun
+        new Gun { Cooldown = 0.5f },                                                              // Tool Gun
+        new Gun { Cooldown = 0.75f, Recoil = 2200f, Force = 900f, Radius = 4f, HitSize = 0.8f },  // Rifle
+    };
+
+    public static WeaponManager Instance;
+
     public float weaponForce = 4f;
-    private float trigger, lastShot;
     private readonly float weaponMult = 2f;
 
-    private bool canFire = true, canChange = true;
-    public bool rightHanded = true, editMode, primary, secondary;
+    public bool editMode;
+    public int currentWeapon;
+    public GameObject MelonModel, MelonExplodeModel, HitPointParticle, LaserExplode;
+    public GameObject HeldWeapon;
 
-    public int currentWeapon = 0;
-    private int holdingWeapon = 100;
+    public float ColorPosition { get; private set; }
 
-    private MyGradient colourGradient;
-    private float colourTimestamp;
-
-    public GameObject MelonCannonModel, MelonModel, MelonExplodeModel, RevolverModel, ShotgunModel, SniperModel, LaserGunModel, ToolGunModel, BananaGunModel, HitPointParticle, AssultRiffle, LaserExplode;
-    public GameObject HeldWeapon, rightHand, leftHand;
-    public GameObject muzzleFlash, laserFX;
-
-    public GameObject itemsFolder = null;
+    private int holdingWeapon = HeldItems.None;
+    private bool canFire = true;
+    private float lastShot;
 
     private void Awake()
     {
-        SandboxSpawnRegistry.Register("Melon", (point, normal, args) => SpawnMelon(point, normal));
-    }
-
-    private void OnEnable() => PhotonNetwork.AddCallbackTarget(this);
-    private void OnDisable() => PhotonNetwork.RemoveCallbackTarget(this);
-
-    private void Start()
-    {
-        colourGradient = new MyGradient();
-        colourGradient.AddKey(0f, Color.red);
-        colourGradient.AddKey(1f, Color.Lerp(Color.red, Color.yellow, 0.5f));
-        colourGradient.AddKey(2f, Color.yellow);
-        colourGradient.AddKey(3f, Color.green);
-        colourGradient.AddKey(4f, Color.blue);
-        colourGradient.AddKey(5f, Color.magenta);
-        colourGradient.AddKey(6f, Color.white);
-        colourGradient.AddKey(7f, Color.black);
+        Instance = this;
+        SandboxObjects.RegisterFactory("Melon", (point, normal, args) => CreateMelon(point, normal));
     }
 
     void Update()
     {
-        trigger = InputHandling.RightTrigger;
-        primary = InputHandling.RightPrimary;
-        secondary = InputHandling.RightSecondary;
-
-        if (itemsFolder == null)
+        if (!editMode)
         {
-            itemsFolder = gameObject;
-        }
-
-        if (rightHand == null || leftHand == null)
-        {
-            rightHand = RefCache.RHand;
-            leftHand = RefCache.LHand;
-        }
-
-        if (editMode && holdingWeapon != currentWeapon)
-        {
-            Destroy(HeldWeapon);
-            WeaponStuff(currentWeapon);
-        }
-        
-        if (editMode && trigger > 0.5f)
-        {
-            if (canFire)
-            {
-                if (Time.time > lastShot + 0.5f)
-                {
-                    if (holdingWeapon == 0)
-                    {
-                        lastShot = Time.time;
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.transform.GetComponentInChildren<ParticleSystem>().Play();
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        Physics.Raycast(HeldWeapon.transform.GetChild(0).position, HeldWeapon.transform.GetChild(0).forward, out RaycastHit hit, 1000, GorillaLocomotion.GTPlayer.Instance.locomotionEnabledLayers);
-                        GameObject hitPoint = Instantiate(HitPointParticle);
-                        hitPoint.transform.position = hit.point;
-                        hitPoint.transform.forward = hit.normal;
-                        hitPoint.transform.localScale = new Vector3(0.6f, 0.6f, 0.6f);
-                        hit.transform.GetComponent<Rigidbody>()?.AddExplosionForce(600 * weaponForce * weaponMult, hit.point, 3f);
-                        hit.transform.GetComponent<BombDetonate>()?.Explode();
-                        hit.transform.GetComponent<Explode>()?.ExplodeObject();
-                        Destroy(hitPoint, 3);
-                        WeaponNet.BroadcastShot(holdingWeapon, hit.point, hit.normal);
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                    if (holdingWeapon == 5)
-                    {
-                        lastShot = Time.time;
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.transform.GetComponentInChildren<ParticleSystem>().Play();
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        Physics.Raycast(HeldWeapon.transform.GetChild(0).position, -HeldWeapon.transform.GetChild(0).up, out RaycastHit hit, 1000, GorillaLocomotion.GTPlayer.Instance.locomotionEnabledLayers);
-                        GameObject hitPoint = Instantiate(HitPointParticle);
-                        hitPoint.transform.position = hit.point;
-                        hitPoint.transform.forward = hit.normal;
-                        hitPoint.transform.localScale = new Vector3(0.6f, 0.6f, 0.6f);
-                        hit.transform.GetComponent<Rigidbody>()?.AddExplosionForce(650 * weaponForce * weaponMult, hit.point, 3f);
-                        hit.transform.GetComponent<BombDetonate>()?.Explode();
-                        hit.transform.GetComponent<Explode>()?.ExplodeObject();
-                        Destroy(hitPoint, 3);
-                        WeaponNet.BroadcastShot(holdingWeapon, hit.point, hit.normal);
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                    if (holdingWeapon == 6)
-                    {
-                        lastShot = Time.time;
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        Physics.Raycast(HeldWeapon.transform.GetChild(6).position, -HeldWeapon.transform.GetChild(6).right, out RaycastHit hit, 1000, GorillaLocomotion.GTPlayer.Instance.locomotionEnabledLayers);
-                        if (hit.transform.name.Contains("MonoObject") && hit.transform.GetComponent<Renderer>() != null)
-                        {
-                            Color paintColor = colourGradient.Evaluate(colourTimestamp);
-                            hit.transform.GetComponent<Renderer>().material.color = paintColor;
-
-                            if (SandboxObjectRegistry.TryGetId(hit.transform, out string netId))
-                            {
-                                WeaponNet.BroadcastColorize(netId, paintColor);
-                            }
-                        }
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                }
-                if (Time.time > lastShot + 0.75f)
-                {
-                    if (holdingWeapon == 7)
-                    {
-                        lastShot = Time.time;
-                        GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>().AddForce(-HeldWeapon.transform.GetChild(0).forward * weaponForce * 2200);
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.transform.GetComponentInChildren<ParticleSystem>().Play();
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        Physics.Raycast(HeldWeapon.transform.GetChild(0).position, HeldWeapon.transform.GetChild(0).forward, out RaycastHit hit, 1000, GorillaLocomotion.GTPlayer.Instance.locomotionEnabledLayers);
-                        GameObject hitPoint = Instantiate(HitPointParticle);
-                        hitPoint.transform.position = hit.point;
-                        hitPoint.transform.forward = hit.normal;
-                        hitPoint.transform.localScale = new Vector3(0.8f, 0.8f, 0.8f);
-                        hit.transform.GetComponent<Rigidbody>()?.AddExplosionForce(900 * weaponForce * weaponMult, hit.point, 4f);
-                        hit.transform.GetComponent<BombDetonate>()?.Explode();
-                        hit.transform.GetComponent<Explode>()?.ExplodeObject();
-                        Destroy(hitPoint, 3);
-                        WeaponNet.BroadcastShot(holdingWeapon, hit.point, hit.normal);
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                    if (holdingWeapon == 1)
-                    {
-                        lastShot = Time.time;
-                        GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>().AddForce(-HeldWeapon.transform.GetChild(0).forward * weaponForce * 2200);
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.transform.GetComponentInChildren<ParticleSystem>().Play();
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        Physics.Raycast(HeldWeapon.transform.GetChild(0).position, HeldWeapon.transform.GetChild(0).forward, out RaycastHit hit, 1000, GorillaLocomotion.GTPlayer.Instance.locomotionEnabledLayers);
-                        GameObject hitPoint = Instantiate(HitPointParticle);
-                        hitPoint.transform.position = hit.point;
-                        hitPoint.transform.forward = hit.normal;
-                        hitPoint.transform.localScale = new Vector3(0.8f, 0.8f, 0.8f);
-                        hit.transform.GetComponent<Rigidbody>()?.AddExplosionForce(900 * weaponForce * weaponMult, hit.point, 4f);
-                        hit.transform.GetComponent<BombDetonate>()?.Explode();
-                        hit.transform.GetComponent<Explode>()?.ExplodeObject();
-                        Destroy(hitPoint, 3);
-                        WeaponNet.BroadcastShot(holdingWeapon, hit.point, hit.normal);
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                }
-                if (Time.time > lastShot + 1.25f)
-                {
-                    if (holdingWeapon == 2)
-                    {
-                        lastShot = Time.time;
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.transform.GetComponentInChildren<ParticleSystem>().Play();
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        Vector3 spawnPos = HeldWeapon.transform.GetChild(1).position;
-                        Vector3 launchDir = rightHand.transform.up;
-                        SpawnMelon(spawnPos, launchDir);
-                        WeaponNet.BroadcastProjectile("Melon", spawnPos, launchDir, null);
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                    if (holdingWeapon == 3)
-                    {
-                        lastShot = Time.time;
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.transform.GetComponentInChildren<ParticleSystem>().Play();
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>().AddForce(-HeldWeapon.transform.GetChild(0).forward * weaponForce * 4500);
-                        Physics.Raycast(HeldWeapon.transform.GetChild(0).position, HeldWeapon.transform.GetChild(0).forward, out RaycastHit hit, 1000, GorillaLocomotion.GTPlayer.Instance.locomotionEnabledLayers);
-                        GameObject hitPoint = Instantiate(HitPointParticle);
-                        hitPoint.transform.position = hit.point;
-                        hitPoint.transform.forward = hit.normal;
-                        hitPoint.transform.localScale = new Vector3(0.8f, 0.8f, 0.8f);
-                        hit.transform.GetComponent<Rigidbody>()?.AddExplosionForce(1000 * weaponForce * weaponMult, hit.point, 4f);
-                        hit.transform.GetComponent<BombDetonate>()?.Explode();
-                        hit.transform.GetComponent<Explode>()?.ExplodeObject();
-                        Destroy(hitPoint, 3);
-                        WeaponNet.BroadcastShot(holdingWeapon, hit.point, hit.normal);
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                    if (holdingWeapon == 4)
-                    {
-                        lastShot = Time.time;
-                        HeldWeapon.GetComponent<AudioSource>().PlayOneShot(HeldWeapon.GetComponent<AudioSource>().clip);
-                        HeldWeapon.transform.GetComponentInChildren<ParticleSystem>().Play();
-                        HeldWeapon.GetComponent<SineGunAnimation>().Play();
-
-                        GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>().AddForce(-HeldWeapon.transform.GetChild(0).forward * weaponForce * 4500);
-                        Physics.Raycast(HeldWeapon.transform.GetChild(0).position, HeldWeapon.transform.GetChild(0).forward, out RaycastHit hit, 1000, GorillaLocomotion.GTPlayer.Instance.locomotionEnabledLayers);
-
-                        GameObject ExplodeOBJ = Instantiate(LaserExplode);
-                        ExplodeOBJ.transform.SetParent(itemsFolder.transform);
-                        ExplodeOBJ.transform.localPosition = hit.point;
-                        ExplodeOBJ.transform.localScale = new Vector3(0.15f, 0.15f, 0.15f);
-                        Destroy(ExplodeOBJ, 3);
-
-                        Collider[] colliders = Physics.OverlapSphere(hit.point, 24f);
-                        foreach (Collider nearyby in colliders)
-                        {
-                            Rigidbody rig = nearyby.GetComponent<Rigidbody>();
-                            rig?.AddExplosionForce(2500f * 4f, hit.point, 8f);
-                        }
-
-                        Collider[] bombs = Physics.OverlapSphere(hit.point, 24f);
-                        foreach (Collider nearyby in bombs)
-                        {
-                            nearyby.GetComponent<BombDetonate>()?.Explode();
-                            nearyby.GetComponent<MineDetonate>()?.Explode();
-                            nearyby.GetComponent<Explode>()?.ExplodeObject();
-                        }
-
-                        Rigidbody PlayerRigidbody = GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>();
-                        PlayerRigidbody.AddExplosionForce(2500f * 4f * Mathf.Sqrt(PlayerRigidbody.mass), hit.point, 5 + (0.75f * 4f));
-                        WeaponNet.BroadcastShot(holdingWeapon, hit.point, hit.normal);
-
-                        HapticManager.Haptic(HapticManager.HapticType.Use);
-                        canFire = false;
-                    }
-                }
-            }
-        }
-        else
-        {
-            canFire = true;
-        }
-
-        if (editMode && holdingWeapon == 6)
-        {
-            if (primary && !secondary)
-            {
-                colourTimestamp = Mathf.Clamp(colourTimestamp + Time.deltaTime * 1.8f, 0f, 7f);
-                HeldWeapon.transform.GetChild(0).GetComponent<Renderer>().material.color = colourGradient.Evaluate(colourTimestamp);
-            }
-            else if (!primary && secondary)
-            {
-                colourTimestamp = Mathf.Clamp(colourTimestamp - Time.deltaTime * 1.8f, 0f, 7f);
-                HeldWeapon.transform.GetChild(0).GetComponent<Renderer>().material.color = colourGradient.Evaluate(colourTimestamp);
-            }
-        }
-
-        if (!editMode && HeldWeapon != null)
-        {
-            Destroy(HeldWeapon);
-            HeldWeapon = null;
-
-            holdingWeapon = 100;
-        }
-    }
-
-    void WeaponStuff(int index)
-    {
-        if (index == 0)
-        {
-            holdingWeapon = 0;
-            HeldWeapon = Instantiate(RevolverModel);
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            HeldWeapon.transform.localPosition = new Vector3(-0.02f, 0f, 0.035f);
-            if (rightHanded)
-            {
-                HeldWeapon.transform.SetParent(rightHand.transform, false);
-            }
-            HeldWeapon.AddComponent<SineGunAnimation>().Efficiency = 1.5f;
-        }
-        else if (index == 1)
-        {
-            holdingWeapon = 1;
-            HeldWeapon = Instantiate(ShotgunModel);
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            HeldWeapon.transform.localPosition = new Vector3(-0.02f, 0f, 0.035f);
-            if (rightHanded)
-            {
-                HeldWeapon.transform.SetParent(rightHand.transform, false);
-            }
-            HeldWeapon.AddComponent<SineGunAnimation>().Efficiency = 1.3f;
-        }
-        else if (index == 2)
-        {
-            holdingWeapon = 2;
-            HeldWeapon = Instantiate(MelonCannonModel);
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            HeldWeapon.transform.localPosition = new Vector3(-0.025f, 0.25f, -0.1f);
-            if (rightHanded)
-            {
-                HeldWeapon.transform.SetParent(rightHand.transform, false);
-            }
-            HeldWeapon.AddComponent<SineGunAnimation>().Efficiency = 1.8f;
-        }
-        else if (index == 3)
-        {
-            holdingWeapon = 3;
-            HeldWeapon = Instantiate(SniperModel);
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            HeldWeapon.transform.localPosition = new Vector3(-0.02f, 0f, 0.035f);
-            if (rightHanded)
-            {
-                HeldWeapon.transform.SetParent(rightHand.transform, false);
-            }
-            HeldWeapon.AddComponent<SineGunAnimation>().Efficiency = 1.3f;
-        }
-        else if (index == 4)
-        {
-            holdingWeapon = 4;
-            HeldWeapon = Instantiate(LaserGunModel);
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            HeldWeapon.transform.localPosition = new Vector3(-0.02f, 0f, 0.035f);
-            if (rightHanded)
-            {
-                HeldWeapon.transform.SetParent(rightHand.transform, false);
-            }
-            HeldWeapon.AddComponent<SineGunAnimation>().Efficiency = 1.3f;
-        }
-        else if (index == 5)
-        {
-            holdingWeapon = 5;
-            HeldWeapon = Instantiate(BananaGunModel);
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 0f, 180f);
-            HeldWeapon.transform.localScale = new Vector3(45, 45, 45);
-            HeldWeapon.transform.localPosition = new Vector3(-0.04f, 0.085f, -0.055f);
-            if (rightHanded)
-            {
-                HeldWeapon.transform.SetParent(rightHand.transform, false);
-            }
-
-            SineGunAnimation sineAnim = HeldWeapon.AddComponent<SineGunAnimation>();
-            sineAnim.Efficiency = 1.5f;
-            sineAnim.UseX = true;
-        }
-        else if (index == 6)
-        {
-            holdingWeapon = 6;
-            HeldWeapon = Instantiate(ToolGunModel);
-            GameObject Point = new GameObject();
-            Point.transform.SetParent(HeldWeapon.transform, false);
-            Point.transform.localPosition = new Vector3(-0.265f, 0.1f, 0f);
-            Point.transform.localEulerAngles = new Vector3(0, -90, 0);
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            HeldWeapon.transform.localScale = new Vector3(1, 1, 1);
-            HeldWeapon.transform.localPosition = new Vector3(-0.03f, 0.02f, 0.035f);
-            if (rightHanded)
-            {
-                HeldWeapon.transform.SetParent(rightHand.transform, false);
-            }
-            HeldWeapon.AddComponent<SineGunAnimation>().Efficiency = 0.5f;
-            HeldWeapon.transform.GetChild(0).GetComponent<Renderer>().material.color = colourGradient.Evaluate(colourTimestamp);
-
-        }
-        else if (index == 7)
-        {
-            holdingWeapon = 7;
-            HeldWeapon = Instantiate(AssultRiffle);
-
-            HeldWeapon.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            HeldWeapon.transform.localPosition = new Vector3(-0.02f, 0.048f, 0.021f);
-            HeldWeapon.transform.SetParent(rightHand.transform, false);
-            HeldWeapon.AddComponent<SineGunAnimation>();
-        }
-    }
-    
-    private GameObject SpawnMelon(Vector3 position, Vector3 upDirection)
-    {
-        GameObject melon = Instantiate(MelonModel);
-        melon.transform.position = position;
-        melon.transform.GetComponent<Rigidbody>().AddForce(upDirection * 2500f);
-        melon.transform.GetComponent<Rigidbody>().angularVelocity = upDirection * 100f;
-        Bullet melonBullet = melon.AddComponent<Bullet>();
-        melonBullet.gunIndex = 2;
-        melonBullet.melonExplode = MelonExplodeModel;
-        return melon;
-    }
-    
-
-    public void OnEvent(EventData photonEvent)
-    {
-        if (!WeaponNet.TryDecodeShot(photonEvent.Code, photonEvent.CustomData, out int weaponIndex, out Vector3 hitPoint, out Vector3 hitNormal)) return;
-
-        Player sender = PhotonNetwork.CurrentRoom?.GetPlayer(photonEvent.Sender);
-        if (!SandboxNet.PlayerHasSandbox(sender)) return;
-
-        PlayRemoteImpact(weaponIndex, hitPoint, hitNormal);
-    }
-
-    private void PlayRemoteImpact(int weaponIndex, Vector3 hitPoint, Vector3 hitNormal)
-    {
-        if (weaponIndex == 4)
-        {
-            GameObject explodeObj = Instantiate(LaserExplode);
-            explodeObj.transform.position = hitPoint;
-            explodeObj.transform.localScale = new Vector3(0.15f, 0.15f, 0.15f);
-            Destroy(explodeObj, 3);
-
-            Collider[] colliders = Physics.OverlapSphere(hitPoint, 24f);
-            foreach (Collider nearby in colliders)
-            {
-                Rigidbody rig = nearby.GetComponent<Rigidbody>();
-                rig?.AddExplosionForce(2500f * 4f, hitPoint, 8f);
-            }
-            foreach (Collider nearby in colliders)
-            {
-                nearby.GetComponent<BombDetonate>()?.Explode();
-                nearby.GetComponent<MineDetonate>()?.Explode();
-                nearby.GetComponent<Explode>()?.ExplodeObject();
-            }
-
-            Rigidbody playerRb = GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>();
-            playerRb.AddExplosionForce(2500f * 4f * Mathf.Sqrt(playerRb.mass), hitPoint, 5 + (0.75f * 4f));
+            if (HeldWeapon != null) Destroy(HeldWeapon);
+            holdingWeapon = HeldItems.None;
             return;
         }
-        
-        GameObject hitPointVfx = Instantiate(HitPointParticle);
-        hitPointVfx.transform.position = hitPoint;
-        hitPointVfx.transform.forward = hitNormal;
-        hitPointVfx.transform.localScale = (weaponIndex == 0 || weaponIndex == 5) ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.8f, 0.8f, 0.8f);
-        Destroy(hitPointVfx, 3);
 
-        float force = weaponIndex switch
+        if (holdingWeapon != currentWeapon || HeldWeapon == null)
         {
-            0 => 600f, // Revolver
-            5 => 650f, // Banana Gun
-            1 => 900f, // Shotgun/Rifle
-            7 => 900f, // Assault Rifle
-            3 => 1000f, // Sniper
-            _ => 700f,
+            if (HeldWeapon != null) Destroy(HeldWeapon);
+            HeldWeapon = HeldItems.Create(currentWeapon, RefCache.RHand.transform);
+            holdingWeapon = currentWeapon;
+            if (holdingWeapon == HeldItems.ToolGun) HeldItems.SetToolColor(HeldWeapon, ColorPosition);
+        }
+
+        if (InputHandling.RightTrigger <= 0.5f) canFire = true;
+        else if (canFire && Time.time > lastShot + Guns[holdingWeapon].Cooldown)
+        {
+            canFire = false;
+            lastShot = Time.time;
+            Fire();
+        }
+
+        if (holdingWeapon == HeldItems.ToolGun && InputHandling.RightPrimary != InputHandling.RightSecondary)
+        {
+            float direction = InputHandling.RightPrimary ? 1f : -1f;
+            ColorPosition = Mathf.Clamp(ColorPosition + direction * Time.deltaTime * 1.8f, 0f, 7f);
+            HeldItems.SetToolColor(HeldWeapon, ColorPosition);
+        }
+    }
+
+    private void Fire()
+    {
+        HeldItems.PlayUse(HeldWeapon);
+        HapticManager.Haptic(HapticManager.HapticType.Use);
+
+        if (holdingWeapon == MelonCannon)
+        {
+            SandboxNetworking.Spawn("Melon", HeldWeapon.transform.GetChild(1).position, RefCache.RHand.transform.up);
+            SendShot(holdingWeapon, Vector3.zero, Vector3.zero, null, -1);
+            return;
+        }
+
+        Transform muzzle = HeldWeapon.transform.GetChild(holdingWeapon == HeldItems.ToolGun ? 6 : 0);
+        Vector3 direction = holdingWeapon switch
+        {
+            BananaGun => -muzzle.up,
+            HeldItems.ToolGun => -muzzle.right,
+            _ => muzzle.forward,
         };
 
-        Collider[] nearbyColliders = Physics.OverlapSphere(hitPoint, 0.6f);
-        Collider closest = null;
-        float closestDist = float.MaxValue;
-        foreach (Collider c in nearbyColliders)
+        float recoil = Guns[holdingWeapon].Recoil;
+        if (recoil > 0f) GTPlayer.Instance.GetComponent<Rigidbody>().AddForce(-direction * weaponForce * recoil);
+
+        if (!Physics.Raycast(muzzle.position, direction, out RaycastHit hit, 1000, GTPlayer.Instance.locomotionEnabledLayers))
         {
-            if (c.attachedRigidbody == null) continue;
-            float d = Vector3.Distance(c.transform.position, hitPoint);
-            if (d < closestDist) { closestDist = d; closest = c; }
+            SendShot(holdingWeapon, Vector3.zero, Vector3.zero, null, -1);
+            return;
         }
 
-        if (closest != null)
+        NetworkedMonoObject target = hit.transform.GetComponentInParent<NetworkedMonoObject>();
+        SendShot(holdingWeapon, hit.point, hit.normal, target, target != null ? target.IndexOf(hit.rigidbody) : -1);
+
+        if (holdingWeapon == HeldItems.ToolGun)
         {
-            closest.attachedRigidbody.AddExplosionForce(force * weaponMult, hitPoint, 3f);
-            closest.GetComponent<BombDetonate>()?.Explode();
-            closest.GetComponent<Explode>()?.ExplodeObject();
+            if (target == null) return;
+            target.SetPaint(HeldItems.ToolColor(ColorPosition));
+            SandboxNetworking.SendState(target);
+            return;
         }
+
+        ShowImpact(holdingWeapon, hit.point, hit.normal, hit.rigidbody);
+        if (hit.transform.TryGetComponent(out Detonator detonator)) detonator.Explode();
+    }
+
+    public static void SendShot(int item, Vector3 point, Vector3 normal, NetworkedMonoObject target, int part) =>
+        SandboxNet.Raise(SandboxEventCode.Shot, new object[] { item, point, normal, target != null ? target.Id : -1, part });
+
+    public void PlayRemoteShot(int actor, int item, Vector3 point, Vector3 normal, int targetId, int part)
+    {
+        GameObject held = RemotePlayers.HeldBy(actor, item);
+        if (held != null) HeldItems.PlayUse(held);
+        if (normal == Vector3.zero || item < 0 || item >= Guns.Length || item == MelonCannon || item == HeldItems.ToolGun) return;
+
+        SandboxObjects.TryGetPart(targetId, part, out _, out NetworkedMonoObject.Part target);
+        ShowImpact(item, point, normal, target?.Body);
+    }
+
+    private void ShowImpact(int weapon, Vector3 point, Vector3 normal, Rigidbody target)
+    {
+        if (weapon == LaserGun)
+        {
+            GameObject explosion = Instantiate(LaserExplode, point, Quaternion.identity);
+            explosion.transform.localScale = new Vector3(0.15f, 0.15f, 0.15f);
+            Destroy(explosion, 3);
+            Detonator.Blast(point, 24f, 2500f * 4f, 2500f * 4f, 5 + (0.75f * 4f));
+            return;
+        }
+
+        Gun gun = Guns[weapon];
+        GameObject hitPoint = Instantiate(HitPointParticle);
+        hitPoint.transform.position = point;
+        hitPoint.transform.forward = normal;
+        hitPoint.transform.localScale = Vector3.one * gun.HitSize;
+        Destroy(hitPoint, 3);
+
+        if (target != null) target.AddExplosionForce(gun.Force * weaponForce * weaponMult, point, gun.Radius);
+    }
+
+    private GameObject CreateMelon(Vector3 position, Vector3 direction)
+    {
+        GameObject melon = Instantiate(MelonModel);
+        melon.transform.SetParent(RefCache.SandboxContainer.transform, false);
+        melon.transform.position = position;
+        Rigidbody body = melon.GetComponent<Rigidbody>();
+        body.AddForce(direction * 2500f);
+        body.angularVelocity = direction * 100f;
+        melon.AddComponent<Bullet>().melonExplode = MelonExplodeModel;
+        return melon;
+    }
+}
+
+public class Bullet : Detonator
+{
+    public GameObject melonExplode;
+
+    void OnCollisionEnter(Collision other)
+    {
+        if (Tag == null || !Tag.IsMine || Tag.Dead) return;
+        if (other.transform.TryGetComponent(out Enemy enemy)) enemy.Damage(2f, 5f, 3f);
+        Explode();
+    }
+
+    protected override void OnExplode()
+    {
+        gameObject.SetActive(false);
+        GameObject pieces = Instantiate(melonExplode);
+        pieces.transform.position = transform.position;
+        foreach (Transform child in pieces.transform)
+        {
+            child.GetComponent<Rigidbody>().linearVelocity = (child.position - transform.position) * 50f;
+            child.gameObject.AddComponent<SineScaleOut>().Delay = 2f;
+        }
+        Destroy(pieces, 4.5f);
+        Destroy(gameObject, 4.5f);
     }
 }
 
@@ -498,344 +203,251 @@ public class HammerManager : MonoBehaviour
     public bool editMode;
     private float lastTime;
 
-    public GameObject asset, holdable, point;
+    private GameObject holdable, point;
     private AudioSource _hammerSource;
     private GorillaVelocityEstimator _velEstimator;
 
     public void Update()
     {
-        if (editMode && holdable == null)
+        if (!editMode)
         {
-            holdable = Instantiate(asset);
-            holdable.transform.eulerAngles = new Vector3(0f, 90f, -90f);
-            holdable.transform.localScale = new Vector3(-1, 1, 1);
-            holdable.transform.localPosition = new Vector3(-0.03f, 0.02f, 0.035f);
-            holdable.transform.SetParent(RefCache.RHand.transform, false);
+            if (holdable != null) Destroy(holdable);
+            return;
+        }
 
+        if (holdable == null)
+        {
+            holdable = HeldItems.Create(HeldItems.Hammer, RefCache.RHand.transform);
             point = holdable.transform.GetChild(0).gameObject;
             _hammerSource = holdable.GetComponent<AudioSource>();
             _velEstimator = point.AddComponent<GorillaVelocityEstimator>();
+            return;
         }
-        else if (!editMode && holdable != null)
-        {
-            Destroy(holdable);
-        }
-        else if (editMode && holdable != null && Time.time > (lastTime + 0.25f) && _velEstimator.angularVelocity.magnitude > 4f)
-        {
-            Collider[] colliders = Physics.OverlapSphere(point.transform.position, 0.07f);
-            foreach (var collider in colliders)
-            {
-                Rigidbody rb = collider.GetComponentInParent<Rigidbody>();
-                if (rb && collider.name.Contains("MonoObject"))
-                {
-                    lastTime = Time.time;
-                    rb.AddExplosionForce(1800 * Mathf.Clamp(_velEstimator.angularVelocity.magnitude * 1.8f, 1.25f, 3f), Vector3.Lerp(collider.transform.position, holdable.transform.position, 0.4f), 10f);
 
-                    HapticManager.Haptic(HapticManager.HapticType.Use);
-                    _hammerSource.pitch = Mathf.Clamp(_velEstimator.angularVelocity.magnitude / 20f, 0.9f, 1f);
-                    _hammerSource.Play();
+        float speed = _velEstimator.angularVelocity.magnitude;
+        if (Time.time < lastTime + 0.25f || speed < 4f) return;
 
-                    rb.GetComponent<BombDetonate>()?.Explode();
-                    rb.GetComponent<Explode>()?.ExplodeObject();
-                }
-            }
+        var alreadyHit = new HashSet<Rigidbody>();
+        foreach (Collider collider in Physics.OverlapSphere(point.transform.position, 0.07f))
+        {
+            Rigidbody rb = collider.attachedRigidbody;
+            NetworkedMonoObject target = rb != null ? rb.GetComponentInParent<NetworkedMonoObject>() : null;
+            if (target == null || !alreadyHit.Add(rb)) continue;
+
+            SandboxNetworking.TakeOwnership(target);
+            rb.AddExplosionForce(1800 * Mathf.Clamp(speed * 1.8f, 1.25f, 3f), Vector3.Lerp(collider.transform.position, holdable.transform.position, 0.4f), 10f);
+            if (rb.TryGetComponent(out Detonator detonator)) detonator.Explode();
         }
+        if (alreadyHit.Count == 0) return;
+
+        lastTime = Time.time;
+        HapticManager.Haptic(HapticManager.HapticType.Use);
+        _hammerSource.pitch = Mathf.Clamp(speed / 20f, 0.9f, 1f);
+        _hammerSource.Play();
+        WeaponManager.SendShot(HeldItems.Hammer, Vector3.zero, Vector3.zero, null, -1);
     }
 }
 
 public class GrenadeManager : MonoBehaviour
 {
-    public enum GrenadeState
-    {
-        Idle, Activated, Cooldown
-    }
+    private const float FuseTime = 5f, Cooldown = 3f;
 
     public bool editMode;
-    public GameObject Grenade, Holdable, Explode, Ring, Folder;
+    public GameObject Explode;
 
-    private GrenadeState state;
-    private IEnumerator routine;
+    public bool Holding => Holdable != null;
 
+    private GameObject Holdable;
     private GorillaVelocityEstimator _velEstimator;
-    private float grip;
+    private bool armed;
+    private float explodesAt, readyAt;
 
-    public void Start()
-    {
-        Folder = gameObject;
-    }
+    public void Awake() => SandboxObjects.RegisterFactory("Grenade", (point, normal, args) =>
+        CreateGrenade(point, (Quaternion)args[0], (Vector3)args[1], (Vector3)args[2], (float)args[3]));
 
     public void Update()
     {
-        if (editMode && Holdable == null)
+        if (!editMode)
         {
-            Holdable = Instantiate(Grenade);
-            Holdable.transform.localPosition = new Vector3(-0.028f, 0.0138f, 0.0027f);
-            Holdable.transform.localScale = new Vector3(-1, 1, 1) * 1.1f;
-            Holdable.transform.eulerAngles = new Vector3(152.336f, 84.623f, -101.461f);
-            Holdable.transform.SetParent(RefCache.RHand.transform, false);
+            if (Holdable != null) Destroy(Holdable);
+            armed = false;
+            return;
+        }
 
-            Ring = Holdable.transform.GetChild(0).gameObject;
+        if (Holdable == null)
+        {
+            armed = false;
+            if (Time.time < readyAt) return;
+            Holdable = HeldItems.Create(HeldItems.Grenade, RefCache.RHand.transform);
             _velEstimator = Holdable.AddComponent<GorillaVelocityEstimator>();
+            return;
         }
-        else if (!editMode && Holdable != null)
+
+        float grip = InputHandling.RightGrip;
+        if (!armed && grip > 0.66f)
         {
+            armed = true;
+            explodesAt = Time.time + FuseTime;
+            DropRing();
+        }
+        else if (armed && (grip < 0.3f || Time.time >= explodesAt))
+        {
+            float fuse = Mathf.Max(0f, explodesAt - Time.time);
+            SandboxNetworking.Spawn("Grenade", Holdable.transform.position, Vector3.up, Holdable.transform.rotation,
+                _velEstimator.linearVelocity * 1.6f, _velEstimator.angularVelocity, fuse);
             Destroy(Holdable);
-            state = GrenadeState.Idle;
-
-            if (routine != null)
-            {
-                StopCoroutine(routine);
-                ((IDisposable)routine).Dispose();
-                routine = null;
-            }
-        }
-
-        if (editMode)
-        {
-            grip = InputHandling.RightGrip;
-            if (state == GrenadeState.Idle && grip > 0.66f)
-            {
-                state = GrenadeState.Activated;
-
-                Ring.transform.SetParent(null, true);
-                Ring.GetComponent<AudioSource>().Play();
-                Rigidbody rb = Ring.AddComponent<Rigidbody>();
-                rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-                rb.interpolation = RigidbodyInterpolation.Interpolate;
-                rb.velocity = _velEstimator.linearVelocity + GorillaLocomotion.GTPlayer.Instance.bodyCollider.attachedRigidbody.velocity;
-
-                routine = Explosion();
-                StartCoroutine(routine);
-            }
-            else if (state == GrenadeState.Activated && grip < 0.3f)
-            {
-                Holdable.transform.SetParent(null, true);
-                Rigidbody rb = Holdable.AddComponent<Rigidbody>();
-                rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-                rb.interpolation = RigidbodyInterpolation.Interpolate;
-                rb.velocity = _velEstimator.linearVelocity * 1.6f;
-                rb.angularVelocity = _velEstimator.angularVelocity;
-            }
+            Holdable = null;
+            readyAt = Time.time + fuse + Cooldown;
         }
     }
 
-    public void OnDisable()
+    private void DropRing()
     {
-        if (routine == null) return;
-        StopCoroutine(routine);
+        GameObject ring = Holdable.transform.GetChild(0).gameObject;
+        ring.transform.SetParent(null, true);
+        ring.GetComponent<AudioSource>().Play();
+        Rigidbody rb = ring.AddComponent<Rigidbody>();
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        rb.linearVelocity = _velEstimator.linearVelocity + GorillaLocomotion.GTPlayer.Instance.bodyCollider.attachedRigidbody.linearVelocity;
+        Destroy(ring, 10f);
     }
 
-    public IEnumerator Explosion()
+    private GameObject CreateGrenade(Vector3 position, Quaternion rotation, Vector3 velocity, Vector3 spin, float fuse)
     {
-        yield return new WaitForSeconds(5);
+        GameObject grenade = Instantiate(HeldItems.Models[HeldItems.Grenade]);
+        Destroy(grenade.transform.GetChild(0).gameObject);
+        grenade.transform.SetParent(RefCache.SandboxContainer.transform, false);
+        grenade.transform.SetPositionAndRotation(position, rotation);
+        grenade.transform.localScale = new Vector3(-1, 1, 1) * 1.1f;
 
-        state = GrenadeState.Cooldown;
-        Holdable.GetComponent<AudioSource>().Play();
-        Holdable.GetComponent<Renderer>().enabled = false;
+        Rigidbody rb = grenade.AddComponent<Rigidbody>();
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        rb.linearVelocity = velocity;
+        rb.angularVelocity = spin;
 
-        GameObject ExplodeOBJ = Instantiate(Explode);
-        ExplodeOBJ.transform.SetParent(transform);
-        ExplodeOBJ.transform.localPosition = Holdable.transform.position;
-        ExplodeOBJ.transform.localScale = new Vector3(0.12f, 0.12f, 0.12f);
+        GrenadeDetonate detonate = grenade.AddComponent<GrenadeDetonate>();
+        detonate.Explosion = Explode;
+        detonate.Fuse = fuse;
+        return grenade;
+    }
+}
 
-        Collider[] colliders = Physics.OverlapSphere(Holdable.transform.position, 10f);
-        foreach (Collider nearyby in colliders)
-        {
-            Rigidbody rig = nearyby.GetComponent<Rigidbody>();
-            rig?.AddExplosionForce(1500f * 5, Holdable.transform.position, 8f);
+public class GrenadeDetonate : Detonator
+{
+    public GameObject Explosion;
+    public float Fuse;
 
-            nearyby.GetComponent<BombDetonate>()?.Explode();
-            nearyby.GetComponent<MineDetonate>()?.Explode();
-            nearyby.GetComponent<Explode>()?.ExplodeObject();
-        }
-        Rigidbody PlayerRigidbody = GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>();
-        PlayerRigidbody.AddExplosionForce(2500f * 5 * Mathf.Sqrt(PlayerRigidbody.mass), Holdable.transform.position, 5 + (0.75f * 5f));
+    private void Update()
+    {
+        Fuse -= Time.deltaTime;
+        if (Fuse <= 0f && Tag.IsMine) Explode();
+    }
 
-        yield return new WaitForSeconds(3f);
-
-        state = GrenadeState.Idle;
-        Destroy(Holdable);
-        Holdable = null;
-
-        yield break;
+    protected override void OnExplode()
+    {
+        ShowExplosion(Explosion, 0.11f);
+        Blast(transform.position, 10f, 1500f * 5, 2500f * 5, 5 + (0.75f * 5f));
     }
 }
 
 public class PhysGunManager : MonoBehaviour
 {
-    float trigger;
-    bool primary;
-    bool canFreeze;
-    bool shooting;
     public bool editMode;
-    public bool inRoom;
-    private Vector2 joystick;
 
-    FixedJoint joint;
+    public bool Grabbing => grabbed != null;
 
-    private GameObject BasePoint, Cursor, itemsFolder, rightHand;
-
-    void Start()
-    {
-        itemsFolder = gameObject;
-        rightHand = RefCache.RHand;
-    }
+    private GameObject gun, cursor;
+    private Rigidbody anchor;
+    private FixedJoint joint;
+    private NetworkedMonoObject grabbed;
+    private int grabbedPart = -1;
+    private bool canFreeze, canGrab;
 
     void Update()
     {
-        RaycastHit hitInfo = RefCache.Hit;
-        if (itemsFolder == null)
+        if (!editMode)
         {
-            itemsFolder = gameObject;
-            rightHand = RefCache.RHand;
+            Release();
+            if (gun != null) Destroy(gun);
+            if (cursor != null) Destroy(cursor);
+            return;
         }
 
-        if (editMode)
+        if (gun == null) gun = HeldItems.Create(HeldItems.PhysGun, RefCache.RHand.transform);
+        if (cursor == null)
         {
-            if (Cursor == null)
-            {
-                Cursor = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Cursor.transform.localScale = new Vector3(0.2f, 0.2f, 0.2f);
-                Cursor.GetComponent<Renderer>().material = new Material(RefCache.Selection);
-                Destroy(Cursor.GetComponent<SphereCollider>());
-            }
-
-            Cursor.transform.position = hitInfo.point;
-            trigger = InputHandling.RightTrigger;
-            primary = InputHandling.RightPrimary;
-            joystick = ControllerInputPoller.Primary2DAxis(XRNode.RightHand);
-
-            Cursor.GetComponent<Renderer>().material.color = (hitInfo.collider != null && hitInfo.collider.attachedRigidbody != null && hitInfo.transform.gameObject.name.Contains("MonoObject")) ? new Color(0f, 1f, 1f, 0.4509804f) : new Color(1f, 0f, 0f, 0.4509804f);
-            if (BasePoint == null)
-            {
-                BasePoint = Instantiate(new GameObject());
-                BasePoint.transform.SetParent(rightHand.transform, false);
-                joint = BasePoint.AddComponent<FixedJoint>();
-                joint.autoConfigureConnectedAnchor = true;
-            }
-            if (BasePoint.GetComponent<Rigidbody>() != null && BasePoint.GetComponent<Rigidbody>().useGravity == true)
-            {
-                BasePoint.GetComponent<Rigidbody>().constraints = RigidbodyConstraints.FreezeAll;
-                BasePoint.GetComponent<Rigidbody>().useGravity = false;
-            }
-            if (trigger > 0.6f)
-            {
-                Cursor.GetComponent<Renderer>().enabled = false;
-                if ((hitInfo.collider != null && hitInfo.collider.attachedRigidbody != null && hitInfo.transform.gameObject.name.Contains("MonoObject")))
-                {
-                    if (!shooting)
-                    {
-                        if (hitInfo.rigidbody != null)
-                        {
-                            joint.connectedBody = hitInfo.collider.attachedRigidbody;
-                            joint.connectedBody.constraints = RigidbodyConstraints.None;
-                            joint.connectedMassScale = 1f;
-                        }
-                        shooting = true;
-                    }
-                }
-                if (primary)
-                {
-                    if (canFreeze && joint.connectedBody != null)
-                    {
-                        if (joint.connectedBody.GetComponent<Rigidbody>().constraints == RigidbodyConstraints.None)
-                        {
-                            //baseConstraint = RigidbodyConstraints.FreezeAll;
-                            joint.connectedBody.GetComponent<Rigidbody>().constraints = RigidbodyConstraints.FreezeAll;
-                        }
-                        else
-                        {
-                            //baseConstraint = RigidbodyConstraints.FreezeAll;
-                            joint.connectedBody.constraints = RigidbodyConstraints.None;
-                        }
-                        canFreeze = false;
-                    }
-                }
-                else { canFreeze = true; }
-                if (joystick.y > 0.1f || joystick.y < -0.1f)
-                {
-                    BasePoint.transform.localPosition = new Vector3(BasePoint.transform.localPosition.x, BasePoint.transform.localPosition.y + 1f * Time.deltaTime * joystick.y, BasePoint.transform.localPosition.z);
-                }
-            }
-            else
-            {
-                Cursor.GetComponent<Renderer>().enabled = true;
-                shooting = false;
-                if (joint.connectedBody != null)
-                {
-                    joint.connectedBody = null;
-                    BasePoint.transform.localPosition = Vector3.zero;
-                }
-            }
+            cursor = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            cursor.transform.localScale = new Vector3(0.2f, 0.2f, 0.2f);
+            cursor.GetComponent<Renderer>().material = new Material(RefCache.Selection);
+            Destroy(cursor.GetComponent<Collider>());
         }
-        else
+        if (anchor == null)
         {
-            if (Cursor != null)
-            {
-                Destroy(Cursor);
-                joint.connectedBody = null;
-            }
+            anchor = new GameObject("PhysGunAnchor").AddComponent<Rigidbody>();
+            anchor.isKinematic = true;
+            anchor.transform.SetParent(RefCache.RHand.transform, false);
         }
+
+        if (grabbedPart >= 0 && (grabbed == null || !grabbed.IsMine || grabbed.Dead)) Release();
+
+        bool trigger = InputHandling.RightTrigger > 0.6f;
+        bool allowed = SandboxObjects.TryGetPointedAt(out NetworkedMonoObject target, out int part);
+        cursor.SetActive(!trigger && RefCache.HitExists);
+        cursor.transform.position = RefCache.Hit.point;
+        cursor.GetComponent<Renderer>().material.color = allowed ? new Color(0f, 1f, 1f, 0.4509804f) : new Color(1f, 0f, 0f, 0.4509804f);
+
+        if (!trigger)
+        {
+            Release();
+            canGrab = true;
+            return;
+        }
+
+        if (grabbed == null)
+        {
+            if (canGrab && allowed) Grab(target, part);
+            return;
+        }
+
+        if (!InputHandling.RightPrimary) canFreeze = true;
+        else if (canFreeze)
+        {
+            canFreeze = false;
+            grabbed.SetFrozen(grabbedPart, !grabbed.Parts[grabbedPart].Frozen);
+            SandboxNetworking.SendState(grabbed);
+        }
+
+        float reel = InputHandling.RightJoystickAxisQuest.y;
+        if (Mathf.Abs(reel) > 0.1f) anchor.transform.localPosition += Vector3.up * (reel * Time.deltaTime);
     }
 
-    void Leave()
+    private void Grab(NetworkedMonoObject target, int part)
     {
-    }
-}
-
-public class Bullet : MonoBehaviour
-{
-    public int gunIndex;
-    private bool hasCollided;
-    public float bulletSpeed = 10f;
-    public GameObject melonExplode;
-    GameObject exploded;
-    void Update()
-    {
-        if (gunIndex == 0)
+        canGrab = false;
+        SandboxNetworking.TakeOwnership(target);
+        target.Held = true;
+        if (target.Parts[part].Frozen)
         {
-            gameObject.transform.Translate(-transform.right * Time.deltaTime * bulletSpeed);
+            target.SetFrozen(part, false);
+            SandboxNetworking.SendState(target);
         }
-    }
-    void OnCollisionEnter(Collision other)
-    {
-        if (!hasCollided)
-        {
-            hasCollided = true;
-            if (gunIndex == 2)
-            {
-                other.transform.GetComponent<Enemy>()?.Damage(2f, 5f, 3f);
 
-                gameObject.SetActive(false);
-                exploded = Instantiate(melonExplode);
-                exploded.transform.position = transform.position;
-                foreach (Transform child in exploded.transform)
-                {
-                    child.GetComponent<Rigidbody>().velocity = (child.position - transform.position) * 50f;
-                    child.gameObject.AddComponent<SineScaleOut>().Delay = 2f;
-                }
-                Invoke(nameof(DestroyMelon), 4.5f);
-            }
-            if (gunIndex == 0)
-            {
-                other.transform.GetComponent<Enemy>()?.Damage(2f, 5f, 3f);
-
-                Collider[] colliders = Physics.OverlapSphere(transform.position, 0.5f);
-                foreach (Collider nearyby in colliders)
-                {
-                    Rigidbody rig = nearyby.GetComponent<Rigidbody>();
-                    if (rig != null && rig.useGravity)
-                    {
-                        rig.AddExplosionForce(150f, transform.position, 1f);
-                    }
-                }
-                Destroy(gameObject);
-            }
-        }
+        grabbed = target;
+        grabbedPart = part;
+        joint = anchor.gameObject.AddComponent<FixedJoint>();
+        joint.connectedBody = target.Parts[part].Body;
+        HeldItems.SetPhysGunActive(gun, true);
     }
-    void DestroyMelon()
+
+    private void Release()
     {
-        Destroy(exploded);
-        Destroy(gameObject);
+        if (grabbedPart < 0) return;
+        if (grabbed != null && grabbed.IsMine) grabbed.Held = false;
+        grabbed = null;
+        grabbedPart = -1;
+        if (joint != null) Destroy(joint);
+        if (anchor != null) anchor.transform.localPosition = Vector3.zero;
+        if (gun != null) HeldItems.SetPhysGunActive(gun, false);
     }
 }

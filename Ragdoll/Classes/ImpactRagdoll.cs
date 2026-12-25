@@ -7,7 +7,6 @@ namespace Ragdoll;
 
 public class ImpactRagdoll : MonoBehaviour
 {
-    // --- Tuning ---
     public float speedThreshold = 12f;  
     public float stopThreshold = 0.3f;  
     public float peakWindow = 0.4f;       
@@ -49,7 +48,7 @@ public class ImpactRagdoll : MonoBehaviour
         bool isNowStopped = instantSpeed <= stopThreshold;
         bool offCooldown = Time.time - lastTriggerTime >= retriggerCooldown;
 
-        if (wasFastEnough && isNowStopped && offCooldown && Plugin.InRoom && Main.impactRagdoll && !Main.isDead)
+        if (wasFastEnough && isNowStopped && offCooldown && Plugin.OverrideUtilla && Main.impactRagdoll && !Main.isDead)
         {
             lastTriggerTime = Time.time;
             peakSpeed = 0f;

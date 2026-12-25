@@ -1,18 +1,19 @@
-﻿#nullable enable
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using GorillaLocomotion;
+using MonoSandbox;
 using MonoSandbox.Behaviours;
 using MonoSandbox.Behaviours.Managers;
+using MonoSandbox.Networking;
+using Oculus.Platform;
 using UnityEngine;
 
 namespace Menu.Mods;
 
 public class ModsManager
 {
-
-    // variables
     public static List<VRRig> GetAllRigs(bool i = true)
     {
         return !i
@@ -25,6 +26,8 @@ public class ModsManager
         get => ActualFlySpeed * (GTPlayer.Instance.scale);
         set => ActualFlySpeed = value;
     }
+    private static float RightPrimaryEnable = 0f;
+    private static float LeftPrimaryEnable = 0f;
     public static float threshold = 0.35f;
     private static GameObject leftplat, rightplat, lefthandeffect, righthandeffect;
     private static bool clickedJoy = true;
@@ -38,8 +41,11 @@ public class ModsManager
     public static bool antiMute;
     public static VRRig reportRig;
 
-    // fixes
-    public static void FixRig() => VRRig.LocalRig.enabled = true;
+    public static void FixRig()
+    {
+        VRRig.LocalRig.enabled = true;
+        GorillaTagger.Instance.offlineVRRig.headBodyOffset.x = 0.0f;
+    }
     public static void FixRigHandRotation()
     {
         var player = GTPlayer.Instance;
@@ -50,7 +56,6 @@ public class ModsManager
         rig.rightHand.rigTarget.transform.rotation *= Quaternion.Euler(rig.rightHand.trackingRotationOffset);
     }
 
-    // methods
     public static void IronMonke()
     {
         Rigidbody rb = GorillaTagger.Instance.rigidbody;
@@ -76,63 +81,108 @@ public class ModsManager
         }
     }
     
-    public static void FlyQuest()
+    public static void Fly()
     {
         Rigidbody attachedRigidbody = GTPlayer.Instance.bodyCollider.attachedRigidbody;
         attachedRigidbody.AddForce(-Physics.gravity * attachedRigidbody.mass * GTPlayer.Instance.scale);
+
         var xzQuest = InputHandling.LeftJoystickAxisQuest;
         var yQuest = InputHandling.RightJoystickAxisQuest.y;
         Vector3 vector3 = new Vector3(xzQuest.x, yQuest, xzQuest.y);
-        Vector3 forward = GTPlayer.Instance.bodyCollider.transform.forward with
-        {
-            x = 0.0f
-        };
-        Vector3 right = GTPlayer.Instance.bodyCollider.transform.right with
-        {
-            y = 0.0f
-        };
+
+        Vector3 forward = GTPlayer.Instance.bodyCollider.transform.forward with { y = 0.0f };
+        forward.Normalize();
+
+        Vector3 right = GTPlayer.Instance.bodyCollider.transform.right with { y = 0.0f };
+        right.Normalize();
+
         Vector3 b = (vector3.x * right + yQuest * Vector3.up + vector3.z * forward) * FlySpeed;
         attachedRigidbody.velocity = Vector3.Lerp(attachedRigidbody.velocity, b, acceleration);
     }
 
     public static void Platforms()
     {
-        if (InputHandling.LeftGrip > 0.1 && leftplat == null)
+        UpdatePlatform(ref leftplat, InputHandling.LeftGrip, GorillaTagger.Instance.leftHandTransform, true);
+        UpdatePlatform(ref rightplat, InputHandling.RightGrip, GorillaTagger.Instance.rightHandTransform, false);
+    }
+
+    private static void UpdatePlatform(ref GameObject platform, float grip, Transform hand, bool left)
+    {
+        if (grip > 0.1f && platform == null)
+            platform = SandboxNetworking.Spawn("Platform", hand.position, Vector3.up, hand.rotation, left, ThemeManager.Current);
+        else if (grip < 0.1f && platform != null)
+            DeletePlatform(ref platform);
+    }
+
+    private static void DeletePlatform(ref GameObject platform)
+    {
+        if (platform != null) SandboxNetworking.Delete(platform.GetComponent<NetworkedMonoObject>());
+        platform = null;
+    }
+
+    public static void ClearPlatforms()
+    {
+        DeletePlatform(ref leftplat);
+        DeletePlatform(ref rightplat);
+    }
+
+    public static GameObject CreatePlatform(Vector3 position, object[] args)
+    {
+        GameObject platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        platform.transform.SetParent(RefCache.SandboxContainer.transform, false);
+        platform.transform.localScale = new Vector3(0.025f, 0.2f, 0.3f);
+        platform.transform.SetPositionAndRotation(position, (Quaternion)args[0]);
+        Material material = platform.GetComponent<Renderer>().material;
+        material.shader = Shader.Find("GorillaTag/UberShader");
+        material.color = (bool)args[1] ? ThemeManager.Accent((int)args[2]) : ThemeManager.ButtonOff;
+        return platform;
+    }
+
+    public static void ComboMonke()
+    {
+        var rig = GorillaTagger.Instance.offlineVRRig;
+        if (InputHandling.RightPrimary)
         {
-            leftplat = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            leftplat.transform.localScale = new Vector3(0.025f, 0.2f, 0.3f);
-            leftplat.transform.position = GorillaTagger.Instance.leftHandTransform.position;
-            leftplat.transform.rotation = GorillaTagger.Instance.leftHandTransform.rotation;
-            leftplat.GetComponent<Renderer>().material.shader = Shader.Find("GorillaTag/UberShader");
-            leftplat.GetComponent<Renderer>().material.color = ThemeManager.ItemButtonColor1;
+            RightPrimaryEnable += Time.deltaTime;
+            if (RightPrimaryEnable >= 0.5f)
+            {
+                rig.enabled = false;
+                RightPrimaryEnable = 0f;
+            }
+        }
+        else 
+        {
+            rig.enabled = true;
         }
 
-        if (InputHandling.RightGrip > 0.1 && rightplat == null)
+        if (!rig.enabled && InputHandling.LeftPrimary)
         {
-            rightplat = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            rightplat.transform.localScale = new Vector3(0.025f, 0.2f, 0.3f);
-            rightplat.transform.position = GorillaTagger.Instance.rightHandTransform.position;
-            rightplat.transform.rotation = GorillaTagger.Instance.rightHandTransform.rotation;
-            rightplat.GetComponent<Renderer>().material.shader = Shader.Find("GorillaTag/UberShader");
-            rightplat.GetComponent<Renderer>().material.color = ThemeManager.ItemButtonColor2;
+            LeftPrimaryEnable += Time.deltaTime;
+            if (LeftPrimaryEnable >= 0.5f)
+            {
+                rig.headBodyOffset.x = 1800f;
+                LeftPrimaryEnable = 0f;
+            }
         }
-
-        if (InputHandling.RightGrip < 0.1 && rightplat != null)
+        else 
         {
-            GameObject.Destroy(rightplat);
-            rightplat = null;
-        }
-
-        if (InputHandling.LeftGrip < 0.1 && leftplat != null)
-        {
-            GameObject.Destroy(leftplat);
-            leftplat = null;
+            rig.headBodyOffset.x = 0.0f;
         }
     }
 
     public static void Speedboost()
     {
         GorillaLocomotion.GTPlayer.Instance.maxJumpSpeed = speedboost;
+    }
+
+    public static void SummonTrippleT()
+    {
+        Plugin.tungtunggodsallowthiscreaturetobeenabled = true;
+    }
+
+    public static void UnaliveTrippleT()
+    {
+        Plugin.tungtunggodsallowthiscreaturetobeenabled = false;
     }
     
     private static bool OverlappingButton(VRRig vrrig, Vector3 position) =>

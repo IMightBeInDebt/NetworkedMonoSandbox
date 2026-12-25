@@ -1,4 +1,6 @@
-﻿using UnityEngine;
+using System.Linq;
+using MonoSandbox.Networking;
+using UnityEngine;
 
 namespace MonoSandbox.Behaviours
 {
@@ -6,13 +8,17 @@ namespace MonoSandbox.Behaviours
     {
         public float Health = 20, Defence = 2;
         private bool _isAttacking;
+        private NetworkedMonoObject _tag;
 
         public void Update()
         {
-            transform.LookAt(GorillaTagger.Instance.headCollider.transform.position);
-            if (Vector3.Distance(transform.position, GorillaTagger.Instance.headCollider.transform.position) > 1.5f)
+            if (_tag == null) _tag = GetComponent<NetworkedMonoObject>();
+
+            if (_tag.IsMine) Chase();
+
+            Vector3 head = GorillaTagger.Instance.headCollider.transform.position;
+            if (Vector3.Distance(transform.position, head) > 1.6f)
             {
-                transform.position = Vector3.MoveTowards(transform.position, GorillaTagger.Instance.headCollider.transform.position, 4 * Time.deltaTime);
                 _isAttacking = false;
             }
             else if (!_isAttacking)
@@ -23,22 +29,31 @@ namespace MonoSandbox.Behaviours
                 Rigidbody PlayerRigidbody = GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>();
                 PlayerRigidbody.AddExplosionForce(1500f * 6f * Mathf.Sqrt(PlayerRigidbody.mass), transform.position, 7.5f + 6f / 1.25f);
             }
-            if (Health <= 0)
-            {
-                Destroy(gameObject);
-            }
+        }
+
+        private void Chase()
+        {
+            Vector3 target = VRRigCache.ActiveRigs
+                .Where(rig => rig != null && !rig.isLocal)
+                .Select(rig => rig.headMesh.transform.position)
+                .Append(GorillaTagger.Instance.headCollider.transform.position)
+                .OrderBy(head => (head - transform.position).sqrMagnitude)
+                .First();
+
+            transform.LookAt(target);
+            if (Vector3.Distance(transform.position, target) > 1.5f)
+                transform.position = Vector3.MoveTowards(transform.position, target, 4 * Time.deltaTime);
         }
 
         public void Damage(float damage, float criticalChance, float criticalMultiplier)
         {
-            if (Random.Range(1, 100) < criticalChance)
-            {
-                Health = Mathf.Clamp(Health - (damage * criticalMultiplier + Random.Range(-2, 2)) / Defence, 0, Mathf.Infinity);
-            }
-            else
-            {
-                Health = Mathf.Clamp(Health - (damage + Random.Range(-4, 4)) / Defence, 0, Mathf.Infinity);
-            }
+            float dealt = Random.Range(1, 100) < criticalChance
+                ? damage * criticalMultiplier + Random.Range(-2, 2)
+                : damage + Random.Range(-4, 4);
+            Health = Mathf.Max(0f, Health - dealt / Defence);
+
+            if (Health <= 0) SandboxNetworking.Delete(_tag);
+            else SandboxNetworking.SendState(_tag);
         }
     }
 }

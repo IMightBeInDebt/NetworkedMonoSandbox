@@ -1,4 +1,4 @@
-﻿using MonoSandbox.Behaviours.Managers;
+using MonoSandbox.Behaviours.Managers;
 using UnityEngine;
 
 namespace MonoSandbox.Behaviours
@@ -47,7 +47,7 @@ namespace MonoSandbox.Behaviours
             if (IsEditing && Cursor)
             {
                 if (Cursor.activeSelf != RefCache.HitExists) Cursor.SetActive(RefCache.HitExists);
-                Cursor.GetComponent<Renderer>().material.color = ThemeManager.PlacementHandlingColor; // in place of new Color(0.569f, 0.392f, 0.745f, 0.4509804f);
+                Cursor.GetComponent<Renderer>().material.color = ThemeManager.CursorColor;
 
                 if (RefCache.HitExists)
                     DrawCursor(hitInfo);

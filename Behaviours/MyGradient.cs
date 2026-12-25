@@ -6,21 +6,18 @@ namespace MonoSandbox.Behaviours
     // https://forum.unity.com/threads/gradients-number-of-keys-and-alpha-values.1231029/#post-7851633
     public struct MyGradientKey
     {
-
         public float t { get; set; }
-        public Color Color { get; set; } // comes with r, g, b, alpha
+        public Color Color { get; set; }
 
         public MyGradientKey(float t, Color color)
         {
             this.t = t;
             this.Color = color;
         }
-
     }
 
     public class MyGradient
     {
-
         readonly List<MyGradientKey> _keys;
 
         public MyGradient()

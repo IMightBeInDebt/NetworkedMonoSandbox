@@ -10,7 +10,7 @@ public class BoxManager : PlacementHandling
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Box", (point, normal, args) => SpawnBoxObject(point, normal, (bool)args[0]));
+        SandboxObjects.RegisterFactory("Box", (point, normal, args) => SpawnBoxObject(point, normal, (bool)args[0]));
     }
 
     public override GameObject CursorRef
@@ -36,8 +36,7 @@ public class BoxManager : PlacementHandling
     {
         base.Activated(hitInfo);
 
-        GameObject Box = SpawnBoxObject(hitInfo.point, hitInfo.normal, IsPlane);
-        SandboxNetworking.BroadcastSpawn(Box, "Box", hitInfo.point, hitInfo.normal, new object[] { IsPlane });
+        SandboxNetworking.Spawn("Box", hitInfo.point, hitInfo.normal, IsPlane);
     }
     
     public static GameObject SpawnBoxObject(Vector3 point, Vector3 normal, bool isPlane)
@@ -81,7 +80,7 @@ public class SphereManager : PlacementHandling
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Sphere", (point, normal, args) => SpawnSphereObject(point, normal, (int)args[0]));
+        SandboxObjects.RegisterFactory("Sphere", (point, normal, args) => SpawnSphereObject(point, normal, (int)args[0]));
     }
 
     public override GameObject CursorRef
@@ -108,8 +107,7 @@ public class SphereManager : PlacementHandling
         base.Activated(hitInfo);
 
         int variant = IsSoftbody ? 1 : (IsEnemy ? 2 : 0);
-        GameObject obj = SpawnSphereObject(hitInfo.point, hitInfo.normal, variant);
-        SandboxNetworking.BroadcastSpawn(obj, "Sphere", hitInfo.point, hitInfo.normal, new object[] { variant });
+        SandboxNetworking.Spawn("Sphere", hitInfo.point, hitInfo.normal, variant);
     }
 
     public GameObject SpawnSphereObject(Vector3 point, Vector3 normal, int variant)
@@ -185,7 +183,7 @@ public class BeanManager : PlacementHandling
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Bean", (point, normal, args) => SpawnBeanObject(point, normal, (int)args[0]));
+        SandboxObjects.RegisterFactory("Bean", (point, normal, args) => SpawnBeanObject(point, normal, (int)args[0]));
     }
 
     public override GameObject CursorRef
@@ -212,8 +210,7 @@ public class BeanManager : PlacementHandling
         base.Activated(hitInfo);
 
         int variant = IsBarrel ? 0 : (IsWheel ? 1 : 2);
-        GameObject obj = SpawnBeanObject(hitInfo.point, hitInfo.normal, variant);
-        SandboxNetworking.BroadcastSpawn(obj, "Bean", hitInfo.point, hitInfo.normal, new object[] { variant });
+        SandboxNetworking.Spawn("Bean", hitInfo.point, hitInfo.normal, variant);
     }
 
     public GameObject SpawnBeanObject(Vector3 point, Vector3 normal, int variant)
@@ -225,7 +222,7 @@ public class BeanManager : PlacementHandling
             Rigidbody BallRB = Bean.AddComponent<Rigidbody>();
             GameObject userCollision = new GameObject();
             userCollision.AddComponent<BoxCollider>().size = new Vector3(0.025f, 0.025f, 0.025f);
-            Explode explosion = Bean.AddComponent<Explode>();
+            BarrelDetonate explosion = Bean.AddComponent<BarrelDetonate>();
             explosion.Multiplier = 4f;
             explosion.Explosion = Explosion;
 
@@ -296,7 +293,7 @@ public class BathManager : PlacementHandling
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Bath", (point, normal, args) => SpawnBathObject(point, normal));
+        SandboxObjects.RegisterFactory("Bath", (point, normal, args) => SpawnBathObject(point, normal));
     }
 
     public override GameObject CursorRef
@@ -322,8 +319,7 @@ public class BathManager : PlacementHandling
     {
         base.Activated(hitInfo);
 
-        GameObject obj = SpawnBathObject(hitInfo.point, hitInfo.normal);
-        SandboxNetworking.BroadcastSpawn(obj, "Bath", hitInfo.point, hitInfo.normal, null);
+        SandboxNetworking.Spawn("Bath", hitInfo.point, hitInfo.normal);
     }
 
     public GameObject SpawnBathObject(Vector3 point, Vector3 normal)
@@ -350,7 +346,7 @@ public class CrateManager : PlacementHandling
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Crate", (point, normal, args) => SpawnCrateObject(point, normal));
+        SandboxObjects.RegisterFactory("Crate", (point, normal, args) => SpawnCrateObject(point, normal));
     }
 
     public override GameObject CursorRef
@@ -376,8 +372,7 @@ public class CrateManager : PlacementHandling
     {
         base.Activated(hitInfo);
 
-        GameObject obj = SpawnCrateObject(hitInfo.point, hitInfo.normal);
-        SandboxNetworking.BroadcastSpawn(obj, "Crate", hitInfo.point, hitInfo.normal, null);
+        SandboxNetworking.Spawn("Crate", hitInfo.point, hitInfo.normal);
     }
 
     public GameObject SpawnCrateObject(Vector3 point, Vector3 normal)
@@ -407,7 +402,7 @@ public class CouchManager : PlacementHandling
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Couch", (point, normal, args) => SpawnCouchObject(point));
+        SandboxObjects.RegisterFactory("Couch", (point, normal, args) => SpawnCouchObject(point));
     }
 
     public override GameObject CursorRef
@@ -432,8 +427,7 @@ public class CouchManager : PlacementHandling
     {
         base.Activated(hitInfo);
 
-        GameObject obj = SpawnCouchObject(hitInfo.point);
-        SandboxNetworking.BroadcastSpawn(obj, "Couch", hitInfo.point, hitInfo.normal, null);
+        SandboxNetworking.Spawn("Couch", hitInfo.point, hitInfo.normal);
     }
 
     public GameObject SpawnCouchObject(Vector3 point)
@@ -455,47 +449,14 @@ public class CouchManager : PlacementHandling
 }
 
 
-public class Explode : MonoBehaviour
+public class BarrelDetonate : Detonator
 {
     public GameObject Explosion;
     public float Multiplier;
-    private bool Exploding = true;
 
-    public void ExplodeObject()
+    protected override void OnExplode()
     {
-        if (Exploding)
-        {
-            Exploding = false;
-
-            gameObject.GetComponent<AudioSource>().Play();
-            gameObject.GetComponent<Renderer>().enabled = false;
-            gameObject.GetComponent<BoxCollider>().enabled = false;
-
-            GameObject ExplodeOBJ = Instantiate(Explosion);
-            ExplodeOBJ.transform.SetParent(transform);
-            ExplodeOBJ.transform.localPosition = Vector3.zero;
-            ExplodeOBJ.transform.localScale = new Vector3(0.1f, 0.1f, 0.1f);
-
-            Collider[] colliders = Physics.OverlapSphere(transform.position, 6);
-            foreach (Collider nearyby in colliders)
-            {
-                Rigidbody rig = nearyby.GetComponent<Rigidbody>();
-                rig?.AddExplosionForce(1500f * Multiplier, transform.position, 8f);
-
-                nearyby.GetComponent<BombDetonate>()?.Explode();
-                nearyby.GetComponent<MineDetonate>()?.Explode();
-                nearyby.GetComponent<Explode>()?.ExplodeObject();
-            }
-
-            Rigidbody PlayerRigidbody = GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>();
-            PlayerRigidbody.AddExplosionForce(2500f * Multiplier * Mathf.Sqrt(PlayerRigidbody.mass), transform.position, 5 + (0.75f * Multiplier));
-
-            Invoke(nameof(Destroy), 3);
-        }
-    }
-
-    void Delete()
-    {
-        Destroy(gameObject);
+        ShowExplosion(Explosion, 0.1f);
+        Blast(transform.position, 6f, 1500f * Multiplier, 2500f * Multiplier, 5 + (0.75f * Multiplier));
     }
 }

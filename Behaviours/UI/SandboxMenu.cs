@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+using MonoSandbox.Behaviours.Managers;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace MonoSandbox.Behaviours.UI
@@ -8,14 +9,19 @@ namespace MonoSandbox.Behaviours.UI
         public GameObject _menu, _text, _objParent, _toolParent, _modsParent, _utilsParent, _weaponsParent, _settingsParent, _sideBtnParent, _sender;
         public int _currentPage;
 
-        // --------------------------------------------- page one ----------------------------------------\\
-        public bool[] objectButtons = new bool[12], weaponButtons = new bool[12], toolButtons = new bool[8], utilButtons = new bool[8], settingsButtons = new bool[12], modsButtons = new bool[4], nextOrPreviousPageButtons = new bool[0], sideBtnButtons = new bool[4];
+        public bool IsRemote;
+        public Transform Hand;
+        private int _remoteTheme;
+
+        public int Theme => IsRemote ? _remoteTheme : ThemeManager.Current;
+
+        public bool[] objectButtons = new bool[12], weaponButtons = new bool[12], toolButtons = new bool[8], utilButtons = new bool[10], settingsButtons = new bool[12], modsButtons = new bool[4], nextOrPreviousPageButtons = new bool[0], sideBtnButtons = new bool[4];
         public string[] objectNames = new string[12] { "Box", "Sphere", "Bean", "Crate", "Barrel", "Wheel", "Couch", "Plane", "Entity", "Gorilla", "Bathtub", "Soft Sphere" };
         public string[] weaponNames = new string[12] { "Revolver", "Shotgun", "Rifle", "Sniper", "Melon Cannon", "C4", "Airstrike", "Laser Gun", "Banana Gun", "Mine", "Grenade", "Hammer" };
         public string[] toolNames = new string[8] { "Weld", "Thruster", "Spring", "Gravity Gun", "Colourize", "Freeze", "Toggle Gravity", "Balloon" };
-        public string[] utilNames = new string[8] { "Remove All", "Remove Thrusters", "Remove Springs", "Remove Balloons", "Enable Rain", "Disable Rain", "Enable Snow", "Disable Snow" };
+        public string[] utilNames = new string[10] { "Remove All", "Remove Thrusters", "Remove Springs", "Remove Balloons", "Enable Rain", "Disable Rain", "Enable Snow", "Disable Snow", "Summon TT", "Unalive TT"};
         public string[] settingsNames = new string[12] { "Default Theme", "Red Theme", "Purple Theme", "Green Theme", "Speedboost Strength", "Small Boost", "Medium Boost", "Large Boost", "Fly Speeds", "Slow Fly", "Medium Fly", "Fast Fly", };
-        public string[] modsNames = new string[4] { "Fly", "Iron Monke", "Platforms", "Speedboost" };
+        public string[] modsNames = new string[4] { "Fly", "Iron Monke", "Platforms", "Speedboost"};
 
         private Canvas _canvas;
         private AudioSource _audioSource;
@@ -41,7 +47,12 @@ namespace MonoSandbox.Behaviours.UI
             AddPage(settingsNames, PageManager.settingsNames, 4, _settingsParent, 4);
             AddPage(modsNames, PageManager.modsNames, 4, _modsParent, 5);
 
-            transform.SetParent(RefCache.LHand.transform, false);
+            if (IsRemote)
+            {
+                foreach (Collider collider in GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+            }
+
+            transform.SetParent(Hand, false);
             transform.localPosition = new Vector3(0, 0.14f, 0.075f);
             transform.localScale = Vector3.one * 0.5f;
             transform.localEulerAngles = new Vector3(0f, 90f, -5f);
@@ -56,73 +67,16 @@ namespace MonoSandbox.Behaviours.UI
 
         public void Update()
         {
-            if (_objParent == null || _weaponsParent == null || _utilsParent == null || _toolParent == null || _settingsParent == null || _modsParent == null) return;
-            
-                if (_currentPage == 0 && !_objParent.activeSelf)
-                {
-                    _objParent.SetActive(true);
-                    _canvas.transform.GetChild(0).gameObject.SetActive(true);
-                }
-                else if (_currentPage != 0 && _objParent.activeSelf)
-                {
-                    _objParent.SetActive(false);
-                    _canvas.transform.GetChild(0).gameObject.SetActive(false);
-                }
+            if (_modsParent == null) return;
 
-                if (_currentPage == 1 && !_weaponsParent.activeSelf)
-                {
-                    _weaponsParent.SetActive(true);
-                    _canvas.transform.GetChild(2).gameObject.SetActive(true);
-                }
-                else if (_currentPage != 1 && _weaponsParent.activeSelf)
-                {
-                    _weaponsParent.SetActive(false);
-                    _canvas.transform.GetChild(2).gameObject.SetActive(false);
-                }
-
-                if (_currentPage == 2 && !_toolParent.activeSelf)
-                {
-                    _toolParent.SetActive(true);
-                    _canvas.transform.GetChild(4).gameObject.SetActive(true);
-                }
-                else if (_currentPage != 2 && _toolParent.activeSelf)
-                {
-                    _toolParent.SetActive(false);
-                    _canvas.transform.GetChild(4).gameObject.SetActive(false);
-                }
-
-                if (_currentPage == 3 && !_utilsParent.activeSelf)
-                {
-                    _utilsParent.SetActive(true);
-                    _canvas.transform.GetChild(6).gameObject.SetActive(true);
-                }
-                else if (_currentPage != 3 && _utilsParent.activeSelf)
-                {
-                    _utilsParent.SetActive(false);
-                    _canvas.transform.GetChild(6).gameObject.SetActive(false);
-                }
-
-                if (_currentPage == 4 && !_settingsParent.activeSelf)
-                {
-                    _settingsParent.SetActive(true);
-                    _canvas.transform.GetChild(8).gameObject.SetActive(true);
-                }
-                else if (_currentPage != 4 && _settingsParent.activeSelf)
-                {
-                    _settingsParent.SetActive(false);
-                    _canvas.transform.GetChild(8).gameObject.SetActive(false);
-                }
-
-                if (_currentPage == 5 && !_modsParent.activeSelf)
-                {
-                    _modsParent.SetActive(true);
-                    _canvas.transform.GetChild(10).gameObject.SetActive(true);
-                }
-                else if (_currentPage != 5 && _modsParent.activeSelf)
-                {
-                    _modsParent.SetActive(false);
-                    _canvas.transform.GetChild(10).gameObject.SetActive(false);
-                }
+            GameObject[] pages = { _objParent, _weaponsParent, _toolParent, _utilsParent, _settingsParent, _modsParent };
+            for (int i = 0; i < pages.Length; i++)
+            {
+                bool shown = i == _currentPage;
+                if (pages[i].activeSelf == shown) continue;
+                pages[i].SetActive(shown);
+                _canvas.transform.GetChild(i * 2).gameObject.SetActive(shown);
+            }
         }
 
         public void AddPage(string[] buttonNames, string pageName, int perline, GameObject buttonParent, int pIndex)
@@ -179,6 +133,7 @@ namespace MonoSandbox.Behaviours.UI
                 objLabel.GetComponent<Text>().color = Color.black;
 
                 Button buttonScript = button.AddComponent<Button>();
+                buttonScript._pageIndex = pIndex;
                 buttonScript._buttonIndex = i;
                 buttonScript._text = objLabel;
                 buttonScript._list = this;
@@ -192,13 +147,15 @@ namespace MonoSandbox.Behaviours.UI
             objectButtons = new bool[12];
             weaponButtons = new bool[12];
             toolButtons = new bool[8];
-            utilButtons = new bool[8];
+            utilButtons = new bool[10];
             settingsButtons = new bool[12];
             modsButtons = new bool[4];
         }
         public void PlayAudio(bool item) => _audioSource.PlayOneShot(item ? RefCache.ItemSelection : RefCache.PageSelection);
 
-        public bool[] GetArray() => _currentPage switch
+        public const int PageCount = 6;
+
+        public bool[] GetArray(int page) => page switch
         {
             0 => objectButtons,
             1 => weaponButtons,
@@ -209,29 +166,19 @@ namespace MonoSandbox.Behaviours.UI
             _ => throw new System.IndexOutOfRangeException()
         };
 
-        public void SetArray(bool[] array)
+        public int Selected => System.Array.IndexOf(GetArray(_currentPage), true);
+
+        public void ShowRemote(int page, int selected, int theme)
         {
-            switch (_currentPage)
-            {
-                case 0:
-                    objectButtons = array;
-                    break;
-                case 1:
-                    weaponButtons = array;
-                    break;
-                case 2:
-                    toolButtons = array;
-                    break;
-                case 3:
-                    utilButtons = array;
-                    break;
-                case 4:
-                    settingsButtons = array;
-                    break;
-                case 5:
-                    modsButtons = array;
-                    break;
-            }
+            _remoteTheme = theme;
+            if (page >= PageCount || (page == _currentPage && selected == Selected)) return;
+
+            bool item = page == _currentPage;
+            _currentPage = page;
+            ClearMain();
+            bool[] buttons = GetArray(page);
+            if (selected >= 0 && selected < buttons.Length) buttons[selected] = true;
+            if (_audioSource != null) PlayAudio(item);
         }
     }
 }

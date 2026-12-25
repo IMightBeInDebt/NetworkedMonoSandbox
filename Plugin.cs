@@ -1,42 +1,50 @@
-﻿using BepInEx;
+using BepInEx;
 using GorillaLocomotion;
 using HarmonyLib;
 using MonoSandbox.Behaviours.UI;
 using MonoSandbox.Networking;
 using System;
-using System.ComponentModel;
+using System.Linq;
 using System.Reflection;
-using BepInEx.Configuration;
+using BepInEx.Logging;
 using Menu.Mods;
 using MonoSandbox.Behaviours;
 using MonoSandbox.Behaviours.Managers;
 using UnityEngine;
 using UnityEngine.UI;
-using Utilla;
-using Utilla.Attributes;
+using GorillaLibrary;
+using GorillaLibrary.Attributes;
+using TungTung;
 
 namespace MonoSandbox
 {
-    [ModdedGamemode, Description("HauntedModMenu")]
-    [BepInDependency("org.legoandmars.gorillatag.utilla", "1.7.0")]
+    [ModdedGamemode]
+    [BepInDependency("dev.gorillalibrary")]
     [BepInPlugin(PluginInfo.GUID, PluginInfo.Name, PluginInfo.Version)]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin Instance;
 
+        private Harmony _harmony = new Harmony(PluginInfo.GUID);
+        
         public static bool OverrideUtilla = false;
         private float joystickTimerEnable = 0f;
         private float joystickTimerDisable = 0f;
+
+        public static bool nextbotCooldown1 = true;
+        public static bool nextbotCooldown2 = true;
+        public static bool nextbotCooldown3 = true;
+        public static bool nextbotCooldown4 = true;
+        
+        public static bool tungtunggodsallowthiscreaturetobeenabled = false;
         
         public static bool InRoom;
         private bool _initialized;
-        private bool? _lastAnnouncedSandboxState;
 
         private LayerMask _layerMask;
 
         private AssetBundle _bundle;
-
-        private ConfigEntry<string> _theme;
+        private AssetBundle _bundleExtras;
 
         public GameObject _list, _itemsContainer;
         public AudioClip _pageOpen, _itemOpen;
@@ -63,70 +71,79 @@ namespace MonoSandbox
         private HammerManager hammerManager;
         private GrenadeManager grenadeManager;
         
+        internal static ManualLogSource Log;
+        internal static TungSettings Settings;
+
+        private GameObject runtimeRoot;
+        
+        private void Awake()
+        {
+            Log = Logger;
+            Settings = new TungSettings(Config);
+        }
+        
         public void OnEnable()
         {
-            if (_initialized)
-            {
-                ragdollManager.IsEditing = false;
-                springManager.editMode = false;
-                weaponManager.editMode = false;
-                thrusterManager.editMode = false;
-                C4Control.editMode = false;
-                boxManager.IsEditing = false;
-                sphereManager.IsEditing = false;
-                beanManager.IsEditing = false;
-                crateManager.IsEditing = false;
-                weldManager.editMode = false;
-                bathManager.IsEditing = false;
-                balloonManager.editMode = false;
-                freezeManager.editMode = false;
-                physGunManager.editMode = false;
-                gravityManager.editMode = false;
-                airstrikeManager.editMode = false;
-                couchManager.IsEditing = false;
-                hammerManager.editMode = false;
-                grenadeManager.editMode = false;
-            }
+            ResetTools();
         }
 
+        private void ResetTools()
+        {
+            if (!_initialized) return;
+
+            ragdollManager.IsEditing = false;
+            springManager.editMode = false;
+            weaponManager.editMode = false;
+            thrusterManager.editMode = false;
+            C4Control.editMode = false;
+            boxManager.IsEditing = false;
+            sphereManager.IsEditing = false;
+            beanManager.IsEditing = false;
+            crateManager.IsEditing = false;
+            weldManager.editMode = false;
+            bathManager.IsEditing = false;
+            balloonManager.editMode = false;
+            freezeManager.editMode = false;
+            physGunManager.editMode = false;
+            gravityManager.editMode = false;
+            airstrikeManager.editMode = false;
+            couchManager.IsEditing = false;
+            hammerManager.editMode = false;
+            grenadeManager.editMode = false;
+        }
+
+        private void OnDestroy()
+        {
+            Teardown();
+            TungFactory.DisposeAssets();
+        }
+
+        private void Teardown()
+        {
+            if (runtimeRoot == null) return;
+            Destroy(runtimeRoot);
+            runtimeRoot = null;
+        }
+        
         public void OnDisable()
         {
-            if (_initialized)
-            {
-                ragdollManager.IsEditing = false;
-                springManager.editMode = false;
-                weaponManager.editMode = false;
-                thrusterManager.editMode = false;
-                C4Control.editMode = false;
-                boxManager.IsEditing = false;
-                sphereManager.IsEditing = false;
-                beanManager.IsEditing = false;
-                crateManager.IsEditing = false;
-                weldManager.editMode = false;
-                bathManager.IsEditing = false;
-                balloonManager.editMode = false;
-                freezeManager.editMode = false;
-                physGunManager.editMode = false;
-                gravityManager.editMode = false;
-                airstrikeManager.editMode = false;
-                couchManager.IsEditing = false;
-                hammerManager.editMode = false;
-                grenadeManager.editMode = false;
-            }
-
+            Teardown();
+            
+            ResetTools();
+            _harmony.UnpatchSelf();
             _list?.SetActive(enabled);
         }
 
         public Plugin()
         {
             Instance = this;
-            Events.GameInitialized += OnGameInitialized;
-            new Harmony(PluginInfo.GUID).PatchAll(typeof(Plugin).Assembly);
+            _harmony = new Harmony(PluginInfo.GUID);
+            Events.Core.OnGameInitialized += () => OnGameInitialized(this, EventArgs.Empty);
+            _harmony.PatchAll();
         }
-
+        
         public void OnGameInitialized(object sender, EventArgs e)
         {
-            
             foreach (var name in Assembly.GetExecutingAssembly().GetManifestResourceNames())
                 Debug.Log("[MonoSandbox] EMBEDDED: " + name);
             
@@ -135,11 +152,11 @@ namespace MonoSandbox
             _layerMask = GTPlayer.Instance.locomotionEnabledLayers;
             _layerMask |= 1 << 8;
 
-            _itemsContainer = Instantiate(new GameObject());
-            _itemsContainer.transform.position = Vector3.zero;
-            _itemsContainer.name = "ItemFolderMono";
+            _itemsContainer = new GameObject("ItemFolderMono");
             RefCache.SandboxContainer = _itemsContainer;
             _itemsContainer.AddComponent<SandboxNetworking>();
+            SandboxObjects.RegisterFactory("Tung", (point, normal, args) => TungFactory.CreateNetworked(point, args));
+            SandboxObjects.RegisterFactory("Platform", (point, normal, args) => ModsManager.CreatePlatform(point, args));
     
             var asm = Assembly.GetExecutingAssembly();
             var stream = asm.GetManifestResourceStream("NetworkedMonoSandbox.Assets.sandboxbundle");
@@ -154,9 +171,29 @@ namespace MonoSandbox
             }
 
             _bundle = AssetBundle.LoadFromStream(stream);
+            
+            var asmExtras = Assembly.GetExecutingAssembly();
+            var streamExtras = asmExtras.GetManifestResourceStream("NetworkedMonoSandbox.Assets.extrasbundle");
+
+            if (streamExtras == null)
+            {
+                Console.WriteLine("[MonoSandbox] extrasbundle stream is NULL despite name matching manifest list!");
+            }
+            else
+            {
+                Console.WriteLine($"[MonoSandbox] extrasbundle stream OK, length={streamExtras.Length}");
+            }
+
+            _bundleExtras = AssetBundle.LoadFromStream(streamExtras);
 
             #region Create Managers
 
+            physGunManager = _itemsContainer.AddComponent<PhysGunManager>();
+
+            HeldItems.Models[HeldItems.PhysGun] = _bundleExtras.LoadAsset<GameObject>("gravitygun");
+            HeldItems.PhysGunIdle = _bundleExtras.LoadAsset<Texture2D>("gravguno");
+            HeldItems.PhysGunActive = _bundleExtras.LoadAsset<Texture2D>("gravgunb");
+            
             RefCache.Default = _bundle.LoadAsset<Material>("Default");
             RefCache.Selection = _bundle.LoadAsset<Material>("Selection");
             RefCache.PageSelection = _bundle.LoadAsset<AudioClip>("Step1");
@@ -202,17 +239,11 @@ namespace MonoSandbox
             thrusterManager.ThrustParticles = _bundle.LoadAsset<GameObject>("Thruster 2");
 
             weaponManager = _itemsContainer.AddComponent<WeaponManager>();
-            weaponManager.ShotgunModel = _bundle.LoadAsset<GameObject>("Shotgun");
-            weaponManager.ToolGunModel = _bundle.LoadAsset<GameObject>("ToolGun");
-            weaponManager.RevolverModel = _bundle.LoadAsset<GameObject>("Pistol");
-            weaponManager.SniperModel = _bundle.LoadAsset<GameObject>("SniperRifle");
-            weaponManager.BananaGunModel = _bundle.LoadAsset<GameObject>("Banan");
-            weaponManager.LaserGunModel = _bundle.LoadAsset<GameObject>("LaserGun");
-            weaponManager.MelonCannonModel = _bundle.LoadAsset<GameObject>("Cannon");
+            string[] weapons = { "Pistol", "Shotgun", "Cannon", "SniperRifle", "LaserGun", "Banan", "ToolGun", "AssaultRifle", "Hammer_Weapon", "Grenade" };
+            for (int i = 0; i < weapons.Length; i++) HeldItems.Models[i] = _bundle.LoadAsset<GameObject>(weapons[i]);
             weaponManager.MelonModel = _bundle.LoadAsset<GameObject>("Melon");
             weaponManager.MelonExplodeModel = _bundle.LoadAsset<GameObject>("MelonExplode");
             weaponManager.HitPointParticle = _bundle.LoadAsset<GameObject>("HitPoint");
-            weaponManager.AssultRiffle = _bundle.LoadAsset<GameObject>("AssaultRifle");
             weaponManager.LaserExplode = _bundle.LoadAsset<GameObject>("Explosion 2");
 
             weldManager = _itemsContainer.AddComponent<WeldManager>();
@@ -225,13 +256,9 @@ namespace MonoSandbox
             ragdollManager.Body = _bundle.LoadAsset<GameObject>("Body");
             ragdollManager.Gorilla = _bundle.LoadAsset<GameObject>("GorillaBody");
 
-            physGunManager = _itemsContainer.AddComponent<PhysGunManager>();
-
             hammerManager = _itemsContainer.AddComponent<HammerManager>();
-            hammerManager.asset = _bundle.LoadAsset<GameObject>("Hammer_Weapon");
 
             grenadeManager = _itemsContainer.AddComponent<GrenadeManager>();
-            grenadeManager.Grenade = _bundle.LoadAsset<GameObject>("Grenade");
             grenadeManager.Explode = _bundle.LoadAsset<GameObject>("Explosion");
 
             _initialized = true;
@@ -240,40 +267,28 @@ namespace MonoSandbox
             
             #region Spawn Da List
 
-            _list = Instantiate(_bundle.LoadAsset<GameObject>("List"));
+            GameObject menuModel = _bundle.LoadAsset<GameObject>("List");
+            _list = Instantiate(menuModel);
             _listManager = _list.AddComponent<SandboxMenu>();
             _listManager._text = _bundle.LoadAsset<GameObject>("Temp");
+            _listManager.Hand = RefCache.LHand.transform;
 
             _list.name = "List";
             _list.SetActive(false);
             _list.transform.GetChild(0).GetChild(0).GetChild(1).GetComponent<Text>().text = PluginInfo.Version;
 
+            RemotePlayers remotePlayers = _itemsContainer.AddComponent<RemotePlayers>();
+            remotePlayers.MenuModel = menuModel;
+            remotePlayers.MenuText = _listManager._text;
+            remotePlayers.LocalMenu = _listManager;
+            remotePlayers.Weapons = weaponManager;
+            remotePlayers.Hammer = hammerManager;
+            remotePlayers.Grenades = grenadeManager;
+            remotePlayers.PhysGun = physGunManager;
+
             #endregion
 
-            if (_initialized)
-            {
-                ragdollManager.IsEditing = false;
-                springManager.editMode = false;
-                weaponManager.editMode = false;
-                thrusterManager.editMode = false;
-                C4Control.editMode = false;
-                boxManager.IsEditing = false;
-                sphereManager.IsEditing = false;
-                beanManager.IsEditing = false;
-                crateManager.IsEditing = false;
-                weldManager.editMode = false;
-                bathManager.IsEditing = false;
-                balloonManager.editMode = false;
-                freezeManager.editMode = false;
-                physGunManager.editMode = false;
-                gravityManager.editMode = false;
-                airstrikeManager.editMode = false;
-                couchManager.IsEditing = false;
-                hammerManager.editMode = false;
-                grenadeManager.editMode = false;
-            }
-            
-            ThemeManager.BlueTheme();
+            ResetTools();
         }
 
         [ModdedGamemodeJoin]
@@ -281,14 +296,9 @@ namespace MonoSandbox
         {
             InRoom = true;
 
-            foreach (Transform child in _itemsContainer.transform)
-            {
-                child.gameObject.SetActive(true);
-            }
-            
-            _lastAnnouncedSandboxState = true;
+            RemotePlayers.Clear();
             SandboxNet.AnnouncePresence(true);
-            SandboxNetworking.Instance?.RequestFullSync();
+            SandboxNetworking.RequestFullSync();
         }
 
         [ModdedGamemodeLeave]
@@ -296,15 +306,15 @@ namespace MonoSandbox
         {
             InRoom = false;
 
-            foreach (Transform child in _itemsContainer.transform)
-            {
-                child.gameObject.SetActive(false);
-            }
-            
+            SandboxNetworking.Clear();
+            RemotePlayers.Clear();
+            SandboxNet.AnnouncePresence(false);
+
             _listManager.modsButtons[0] = false; // all mods disabled
             _listManager.modsButtons[1] = false;
             _listManager.modsButtons[2] = false;
             _listManager.modsButtons[3] = false;
+            tungtunggodsallowthiscreaturetobeenabled = false;
 
             GorillaLocomotion.GTPlayer.Instance.maxJumpSpeed = 6.5f;
 
@@ -319,6 +329,19 @@ namespace MonoSandbox
 
         public void Update()
         {
+            if (!tungtunggodsallowthiscreaturetobeenabled)
+            {
+                Teardown();
+            }
+            else if (runtimeRoot == null)
+            {
+                runtimeRoot = new GameObject("TungTung_Runtime");
+                DontDestroyOnLoad(runtimeRoot);
+                var manager = runtimeRoot.AddComponent<TungManager>();
+                manager.Init(Settings);
+                runtimeRoot.AddComponent<BoardMenu>().Init(Settings, manager);
+            }
+
             if (!OverrideUtilla && InputHandling.leftJoystickDown)
             {
                 joystickTimerEnable += Time.deltaTime;
@@ -356,10 +379,9 @@ namespace MonoSandbox
             if (!_initialized || _listManager == null)
                 return;
             
-            // non-static mods
             if (_listManager.modsButtons[0]) // fly
             {
-                ModsManager.FlyQuest();
+                ModsManager.Fly();
             }
             
             if (_listManager.modsButtons[1]) // iron monke
@@ -371,6 +393,10 @@ namespace MonoSandbox
             {
                 ModsManager.Platforms();
             }
+            else
+            {
+                ModsManager.ClearPlatforms();
+            }
 
             if (_listManager.modsButtons[3]) // speedboost
             {
@@ -380,23 +406,8 @@ namespace MonoSandbox
             {
                 GorillaLocomotion.GTPlayer.Instance.maxJumpSpeed = 6.5f;
             }
-            
+
             if (GTPlayer.Instance != null) RefCache.HitExists = Physics.Raycast(GTPlayer.Instance.RightHand.controllerTransform.position, GTPlayer.Instance.RightHand.controllerTransform.forward, out RefCache.Hit, 2000, _layerMask);
-
-            #region Networking presence
-
-            if (InRoom)
-            {
-                if (_lastAnnouncedSandboxState != true)
-                {
-                    _lastAnnouncedSandboxState = true;
-                    SandboxNet.AnnouncePresence(true);
-
-                    if (true) SandboxNetworking.Instance?.RequestFullSync();
-                }
-            }
-
-            #endregion
 
             #region List
 
@@ -443,126 +454,16 @@ namespace MonoSandbox
                     freezeManager.editMode = _listManager.toolButtons[5];
                     gravityManager.editMode = _listManager.toolButtons[6];
                     balloonManager.editMode = _listManager.toolButtons[7];
-                    
-                    // static mods
 
-                    if (_listManager.utilButtons[0]) // remove everything
+                    int util = Array.IndexOf(_listManager.utilButtons, true);
+                    if (util >= 0)
                     {
-                        foreach (Transform child in _itemsContainer.transform)
-                        {
-                            var netTag = child.GetComponent<NetworkedMonoObject>();
-                            if (netTag != null) SandboxNetworking.BroadcastDelete(netTag.NetworkId);
-
-                            Destroy(child.gameObject);
-                        }
+                        _listManager.utilButtons[util] = false;
+                        RunUtil(util);
                     }
 
-                    if (_listManager.utilButtons[1] && thrusterManager.objectList.Count > 0)// remmove thrustuirs
-                    {
-                        foreach (GameObject thrusterObj in thrusterManager.objectList)
-                        {
-                            if (thrusterObj == null) continue;
-                            Destroy(thrusterObj);
-                        }
-                        thrusterManager.objectList.Clear();
-                    }
-
-                    if (_listManager.utilButtons[2] && springManager.objectList.Count > 0) // remove springs
-                    {
-                        foreach (GameObject springObj in springManager.objectList)
-                        {
-                            if (springObj == null) continue;
-                            Destroy(springObj);
-                        }
-                        springManager.objectList.Clear();
-                    }
-
-                    if (_listManager.utilButtons[3] && balloonManager.objectList.Count > 0) // remove ballons
-                    {
-                        foreach (GameObject balloonObj in balloonManager.objectList)
-                        {
-                            if (balloonObj == null) continue;
-                            Destroy(balloonObj);
-                        }
-                        balloonManager.objectList.Clear();
-                    }
-
-                    // ------------------ utils --------------- \\
-                    if (_listManager.utilButtons[4]) // rain
-                    {
-                        UtilsManager.YesRain();
-                        _listManager.utilButtons[4] = false;
-                    }
-
-                    if (_listManager.utilButtons[5]) // no rain
-                    {
-                        UtilsManager.NoRain();
-                        _listManager.utilButtons[5] = false;
-                    }
-
-                    if (_listManager.utilButtons[6]) // snow
-                    {
-                        UtilsManager.YesSnow();
-                        _listManager.utilButtons[6] = false;
-                    }
-
-                    if (_listManager.utilButtons[7])
-                    {
-                        UtilsManager.NoSnow();
-                        _listManager.utilButtons[7] = false;
-                    }
-                    
-                    // ---------------- themes -------------- \\
-                    
-                    if (_listManager.settingsButtons[2]) // my other theme
-                    {
-                        ThemeManager.PurpleTheme();
-                        _listManager.settingsButtons[0] = false; // purple theme
-                        _listManager.settingsButtons[1] = false; // red theme
-                        _listManager.settingsButtons[2] = true; // blue theme
-                        _listManager.settingsButtons[3] = false; // green theme
-                        Config.Clear();
-                        _theme = Config.Bind("Theme color", "Purple", "Blue", "The theme you have chosen in the settings menu" );
-                        Config.Save();
-                    }
-
-                    if (_listManager.settingsButtons[1]) // my theme
-                    {
-                        ThemeManager.RedTheme();
-                        _listManager.settingsButtons[0] = false; // purple theme
-                        _listManager.settingsButtons[1] = true; // red theme
-                        _listManager.settingsButtons[2] = false; // blue theme
-                        _listManager.settingsButtons[3] = false; // green theme
-                        Config.Clear();
-                        _theme = Config.Bind("Theme color", "Red", "Blue", "The theme you have chosen in the settings menu" );
-                        Config.Save();
-                    }
-
-                    if (_listManager.settingsButtons[0]) // og theme
-                    {
-                        ThemeManager.BlueTheme();
-                        _listManager.settingsButtons[0] = true; // purple theme
-                        _listManager.settingsButtons[1] = false; // red theme
-                        _listManager.settingsButtons[2] = false; // blue theme
-                        _listManager.settingsButtons[3] = false; // green theme
-                        Config.Clear();
-                        _theme = Config.Bind("Theme color", "Blue", "Blue", "The theme you have chosen in the settings menu" );
-                        Config.Save();
-                    }
-
-                    if (_listManager.settingsButtons[3]) // green theme
-                    {
-                        ThemeManager.GreenTheme();
-                        _listManager.settingsButtons[0] = false; // purple theme
-                        _listManager.settingsButtons[1] = false; // red theme
-                        _listManager.settingsButtons[2] = false; // blue theme
-                        _listManager.settingsButtons[3] = true; // green theme
-                        Config.Clear();
-                        _theme = Config.Bind("Theme color", "Green", "Blue", "The theme you have chosen in the settings menu" );
-                        Config.Save();
-                    }
-
-                    // ---------------- settings -------------- \\
+                    int theme = Array.IndexOf(_listManager.settingsButtons, true);
+                    if (theme >= 0 && theme < 4) ThemeManager.Current = theme;
 
                     if (_listManager.settingsButtons[4]) // speedboost strength
                     {
@@ -632,30 +533,26 @@ namespace MonoSandbox
                 {
                     _list.SetActive(false);
                 }
-                if (_initialized)
-                {
-                    ragdollManager.IsEditing = false;
-                    springManager.editMode = false;
-                    weaponManager.editMode = false;
-                    thrusterManager.editMode = false;
-                    C4Control.editMode = false;
-                    boxManager.IsEditing = false;
-                    sphereManager.IsEditing = false;
-                    beanManager.IsEditing = false;
-                    crateManager.IsEditing = false;
-                    weldManager.editMode = false;
-                    bathManager.IsEditing = false;
-                    balloonManager.editMode = false;
-                    freezeManager.editMode = false;
-                    physGunManager.editMode = false;
-                    gravityManager.editMode = false;
-                    airstrikeManager.editMode = false;
-                    couchManager.IsEditing = false;
-                    hammerManager.editMode = false;
-                    grenadeManager.editMode = false;
-                }
+                ResetTools();
             }
             #endregion
+        }
+
+        private static void RunUtil(int util)
+        {
+            switch (util)
+            {
+                case 0: SandboxNetworking.Delete(SandboxObjects.All.ToArray()); break;
+                case 1: SandboxNetworking.DeleteOwn("Thruster"); break;
+                case 2: SandboxNetworking.DeleteOwn("Spring"); break;
+                case 3: SandboxNetworking.DeleteOwn("Balloon"); break;
+                case 4: case 5: case 6: case 7:
+                    UtilsManager.SetWeather(util - 4);
+                    SandboxNet.Raise(SandboxEventCode.Weather, util - 4);
+                    break;
+                case 8: ModsManager.SummonTrippleT(); break;
+                case 9: ModsManager.UnaliveTrippleT(); break;
+            }
         }
     }
 }

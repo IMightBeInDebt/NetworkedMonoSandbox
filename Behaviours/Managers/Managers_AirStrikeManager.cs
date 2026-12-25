@@ -5,13 +5,15 @@ using UnityEngine;
 
 public class AirStrikeManager : MonoBehaviour
 {
+    public static AirStrikeManager Instance;
+
     public bool primaryDown, canPlace, editMode;
     public GameObject Cursor, AirStrikeModel, CursorModel, ExplodeModel;
     GameObject itemsFolder = null;
 
     public void Awake()
     {
-        SandboxSpawnRegistry.Register("Airstrike", (point, normal, args) => SpawnAirstrike(point));
+        Instance = this;
     }
 
     public void Start()
@@ -30,10 +32,10 @@ public class AirStrikeManager : MonoBehaviour
             primaryDown = InputHandling.RightPrimary;
             if (primaryDown)
             {
-                if (canPlace)
+                if (canPlace && RefCache.HitExists)
                 {
                     SpawnAirstrike(hitInfo.point);
-                    WeaponNet.BroadcastProjectile("Airstrike", hitInfo.point, Vector3.up, null);
+                    SandboxNet.Raise(SandboxEventCode.Airstrike, hitInfo.point);
 
                     HapticManager.Haptic(HapticManager.HapticType.Create);
                     canPlace = false;
@@ -106,15 +108,7 @@ public class Airstrike : MonoBehaviour
         ExplodeOBJ.transform.localPosition = Vector3.zero;
         ExplodeOBJ.transform.localScale = Vector3.one * 0.3f;
 
-        Collider[] bombs = Physics.OverlapSphere(transform.position, 10);
-        foreach (Collider nearyby in bombs)
-        {
-            nearyby.GetComponent<BombDetonate>()?.Explode();
-            nearyby.GetComponent<MineDetonate>()?.Explode();
-            nearyby.GetComponent<Explode>()?.ExplodeObject();
-        }
-        Rigidbody PlayerRigidbody = GorillaLocomotion.GTPlayer.Instance.GetComponent<Rigidbody>();
-        PlayerRigidbody.AddExplosionForce(14400f * Mathf.Sqrt(PlayerRigidbody.mass), transform.position, 80f, 0.5f, ForceMode.Force);
+        Detonator.Blast(transform.position, 10f, 0f, 14400f, 80f, 0.5f);
         Invoke(nameof(Finish), 2);
     }
 

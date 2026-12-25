@@ -1,72 +1,46 @@
-﻿using MonoSandbox;
+using MonoSandbox;
 using MonoSandbox.Behaviours;
-using System.Collections.Generic;
-using MonoSandbox.Behaviours.Managers;
+using MonoSandbox.Networking;
 using UnityEngine;
 
-public class ThrusterManager : MonoBehaviour
+public class ThrusterManager : TargetTool
 {
-    public List<GameObject> objectList = new List<GameObject>();
-
-    public bool primaryDown, canPlace, editMode;
     public float multiplier = 4f;
+    public GameObject ThrusterModel, ThrustParticles;
 
-    public GameObject Cursor, itemsFolder, ThrusterModel, ThrustParticles;
+    public void Awake() => SandboxObjects.RegisterFactory("Thruster", (point, normal, args) => CreateThruster(args));
 
-    public void Start()
+    protected override GameObject CreateCursor()
     {
-        itemsFolder = gameObject;
+        GameObject model = Instantiate(ThrusterModel);
+        model.transform.localScale = new Vector3(10f, 10f, 10f);
+        return model;
     }
 
-    public void Update()
+    protected override void Use(NetworkedMonoObject target, int part, RaycastHit hit)
     {
-        RaycastHit hitInfo = RefCache.Hit;
+        Transform body = target.Parts[part].Transform;
+        SandboxNetworking.TakeOwnership(target);
+        SandboxNetworking.Spawn("Thruster", hit.point, hit.normal,
+            target.Id, part, body.InverseTransformPoint(hit.point), Quaternion.Inverse(body.rotation) * Quaternion.LookRotation(-hit.normal));
+    }
 
-        if (Cursor != null)
-        {
-            bool isAllowed = hitInfo.collider != null && hitInfo.collider.attachedRigidbody != null && hitInfo.transform.gameObject.name.Contains("MonoObject");
-            Cursor.GetComponent<Renderer>().material.color = isAllowed ? ThemeManager.ThrusterManagerColor1 : ThemeManager.ThrusterManagerColor2;
+    private GameObject CreateThruster(object[] args)
+    {
+        if (!SandboxObjects.TryGetPart(args[0], args[1], out _, out NetworkedMonoObject.Part part)) return null;
 
-            Cursor.transform.position = hitInfo.point;
-            Cursor.transform.forward = -hitInfo.normal;
-            primaryDown = InputHandling.RightPrimary;
-            if (primaryDown)
-            {
-                if (canPlace && isAllowed)
-                {
-                    GameObject Thruster = Instantiate(ThrusterModel);
-                    Thruster.transform.localScale = new Vector3(10f, 10f, 10f);
-                    Thruster.transform.SetParent(hitInfo.collider.transform, true);
-                    Thruster.transform.position = hitInfo.point;
-                    Thruster.name = "Thruster MonoObject";
-                    objectList.Add(Thruster);
-                    ThrusterControls control = Thruster.AddComponent<ThrusterControls>();
-                    control.rb = hitInfo.collider.attachedRigidbody;
-                    control.multiplier = multiplier;
-                    control.particle = Instantiate(ThrustParticles);
-                    Thruster.GetComponent<Renderer>().material.color = Color.black;
-                    Thruster.transform.forward = -hitInfo.normal;
+        GameObject thruster = Instantiate(ThrusterModel);
+        thruster.name = "Thruster MonoObject";
+        thruster.transform.localScale = new Vector3(10f, 10f, 10f);
+        thruster.transform.SetPositionAndRotation(part.Transform.TransformPoint((Vector3)args[2]), part.Transform.rotation * (Quaternion)args[3]);
+        thruster.transform.SetParent(part.Transform, true);
+        thruster.GetComponent<Renderer>().material.color = Color.black;
 
-                    HapticManager.Haptic(HapticManager.HapticType.Create);
-                    canPlace = false;
-                }
-            }
-            else
-            {
-                canPlace = true;
-            }
-        }
-        else
-        {
-            if (editMode)
-            {
-                Cursor = Instantiate(ThrusterModel);
-                Cursor.transform.localScale = new Vector3(10f, 10f, 10f);
-                Cursor.GetComponent<Renderer>().material = new Material(RefCache.Selection);
-            }
-            else { if (Cursor != null) { Destroy(Cursor.gameObject); } }
-        }
-        if (!editMode) { if (Cursor != null) { Destroy(Cursor.gameObject); } }
+        ThrusterControls control = thruster.AddComponent<ThrusterControls>();
+        control.rb = part.Body;
+        control.multiplier = multiplier;
+        control.particle = Instantiate(ThrustParticles);
+        return thruster;
     }
 }
 
@@ -74,10 +48,13 @@ public class ThrusterControls : MonoBehaviour
 {
     public Rigidbody rb;
     public GameObject particle;
-    float gripDown;
     public float multiplier = 4;
+
+    private NetworkedMonoObject net;
+
     void Start()
     {
+        net = GetComponent<NetworkedMonoObject>();
         particle.transform.SetParent(transform, false);
         particle.transform.localEulerAngles = new Vector3(180, 0, 0);
         particle.transform.localPosition = new Vector3(0, 0, -0.014f);
@@ -86,8 +63,8 @@ public class ThrusterControls : MonoBehaviour
 
     void Update()
     {
-        gripDown = InputHandling.RightGrip;
-        if (gripDown > 0.3f)
+        bool local = net.Creator == SandboxNet.LocalActor;
+        if (local ? InputHandling.RightGrip > 0.3f : RemotePlayers.IsThrusting(net.Creator))
         {
             if (!particle.GetComponent<AudioSource>().isPlaying)
             {
@@ -95,16 +72,13 @@ public class ThrusterControls : MonoBehaviour
                 particle.GetComponent<AudioSource>().Play();
             }
 
-            HapticManager.Haptic(HapticManager.HapticType.Constant);
-            rb.AddForceAtPosition(transform.forward * 10 * multiplier, transform.position);
+            if (local) HapticManager.Haptic(HapticManager.HapticType.Constant);
+            if (rb != null) rb.AddForceAtPosition(transform.forward * 10 * multiplier, transform.position);
         }
-        else
+        else if (particle.GetComponent<ParticleSystem>().isPlaying)
         {
-            if (particle.GetComponent<ParticleSystem>().isPlaying)
-            {
-                particle.GetComponent<ParticleSystem>().Stop(true);
-                particle.GetComponent<AudioSource>().Stop();
-            }
+            particle.GetComponent<ParticleSystem>().Stop(true);
+            particle.GetComponent<AudioSource>().Stop();
         }
     }
 }

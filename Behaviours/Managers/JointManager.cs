@@ -1,111 +1,92 @@
-﻿using MonoSandbox;
+using MonoSandbox;
 using MonoSandbox.Behaviours;
+using MonoSandbox.Networking;
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
-public class SpringManager : MonoBehaviour
+public abstract class JoinTool : TargetTool
 {
-    public List<GameObject> objectList = new List<GameObject>();
+    private NetworkedMonoObject first;
+    private int firstPart;
 
-    public bool primaryDown, canPlace, editMode, BasePlaced;
-    public RaycastHit baseHit;
-    public SpringJoint joint;
-    public GameObject Cursor;
-
-    public void Update()
+    protected override void Use(NetworkedMonoObject target, int part, RaycastHit hit)
     {
-        RaycastHit hitInfo = RefCache.Hit;
-        if (Cursor != null)
+        if (first == null)
         {
-            Cursor.transform.position = hitInfo.point;
-
-            bool isAllowed = hitInfo.transform.gameObject.name.Contains("MonoObject");
-            Cursor.GetComponent<Renderer>().material.color = isAllowed ? new Color(0.392f, 0.722f, 0.820f, 0.4509804f) : new Color(0.8314f, 0.2471f, 0.1569f, 0.4509804f);
-
-            primaryDown = InputHandling.RightPrimary;
-            if (primaryDown)
-            {
-                if (canPlace && isAllowed && RefCache.HitExists)
-                {
-                    PlaceJoint(hitInfo);
-
-                    HapticManager.Haptic(HapticManager.HapticType.Create);
-                    canPlace = false;
-                }
-            }
-            else
-            {
-                canPlace = true;
-            }
-
-        }
-        else
-        {
-            if (editMode)
-            {
-                Cursor = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Cursor.transform.localScale = new Vector3(0.2f, 0.2f, 0.2f);
-                Cursor.GetComponent<Renderer>().material = new Material(RefCache.Selection);
-                Destroy(Cursor.GetComponent<SphereCollider>());
-            }
-            else if (Cursor)
-            {
-                Destroy(Cursor.gameObject);
-            }
-        }
-        if (!editMode && Cursor)
-        {
-            Destroy(Cursor.gameObject);
+            first = target;
+            firstPart = part;
+            return;
         }
 
-        void PlaceJoint(RaycastHit hit)
+        if (first != target || firstPart != part)
         {
-            if (!BasePlaced)
-            {
-                baseHit = hit;
-                BasePlaced = true;
-            }
-            else
-            {
-                foreach (Transform child in baseHit.transform)
-                {
-                    if (child.name.Contains("MSJoint"))
-                    {
-                        return;
-                    }
-                }
-                GameObject JointOBJ = new GameObject();
-                JointOBJ.name = "MSJoint MonoObject";
-                JointOBJ.transform.SetParent(baseHit.transform, false);
-                objectList.Add(JointOBJ);
-                FixedJoint parentFix = JointOBJ.AddComponent<FixedJoint>();
-                parentFix.connectedBody = baseHit.transform.GetComponent<Rigidbody>();
-                joint = JointOBJ.transform.gameObject.AddComponent<SpringJoint>();
-                joint.minDistance = Vector3.Distance(baseHit.transform.position, hit.transform.position) - 1f;
-                joint.damper = 30f;
-                joint.spring = 10f;
-                joint.massScale = 12f;
-                joint.autoConfigureConnectedAnchor = false;
-                joint.connectedBody = hit.transform.GetComponent<Rigidbody>();
-                LineRenderer lineRenderer = JointOBJ.gameObject.AddComponent<LineRenderer>();
-                lineRenderer.material = new Material(Shader.Find("Sprites/Default"));
-                lineRenderer.startColor = Color.white;
-                lineRenderer.endColor = Color.white;
-                lineRenderer.startWidth = 0.012f;
-                lineRenderer.endWidth = 0.012f;
-                lineRenderer.positionCount = 2;
-
-                SpringLine line = JointOBJ.AddComponent<SpringLine>();
-                line.makeLine = false;
-                line.lineRenderer = lineRenderer;
-                line.pointone = JointOBJ;
-                line.pointtwo = hit.transform.gameObject;
-
-                HapticManager.Haptic(HapticManager.HapticType.Create);
-                BasePlaced = false;
-            }
+            SandboxNetworking.TakeOwnership(first);
+            SandboxNetworking.TakeOwnership(target);
+            Join(first, firstPart, target, part);
         }
+        first = null;
+    }
+
+    protected abstract void Join(NetworkedMonoObject a, int partA, NetworkedMonoObject b, int partB);
+
+    protected static void Link(NetworkedMonoObject a, NetworkedMonoObject b)
+    {
+        if (a == b) return;
+        a.Links.Add(b);
+        b.Links.Add(a);
+    }
+
+    public static LineRenderer AddLine(GameObject obj, GameObject from, GameObject to)
+    {
+        LineRenderer lineRenderer = obj.AddComponent<LineRenderer>();
+        lineRenderer.material = new Material(Shader.Find("Sprites/Default"));
+        lineRenderer.startColor = Color.white;
+        lineRenderer.endColor = Color.white;
+        lineRenderer.startWidth = 0.012f;
+        lineRenderer.endWidth = 0.012f;
+        lineRenderer.positionCount = 2;
+
+        SpringLine line = obj.AddComponent<SpringLine>();
+        line.lineRenderer = lineRenderer;
+        line.pointone = from;
+        line.pointtwo = to;
+        return lineRenderer;
+    }
+}
+
+public class SpringManager : JoinTool
+{
+    public void Awake() => SandboxObjects.RegisterFactory("Spring", (point, normal, args) => CreateSpring(args));
+
+    protected override void Join(NetworkedMonoObject a, int partA, NetworkedMonoObject b, int partB)
+    {
+        Transform from = a.Parts[partA].Transform, to = b.Parts[partB].Transform;
+        foreach (Transform child in from)
+            if (child.name.Contains("MSJoint")) return;
+
+        SandboxNetworking.Spawn("Spring", from.position, Vector3.up, a.Id, partA, b.Id, partB, Vector3.Distance(from.position, to.position) - 1f);
+    }
+
+    private static GameObject CreateSpring(object[] args)
+    {
+        if (!SandboxObjects.TryGetPart(args[0], args[1], out var tagA, out var a)) return null;
+        if (!SandboxObjects.TryGetPart(args[2], args[3], out var tagB, out var b)) return null;
+
+        GameObject JointOBJ = new GameObject("MSJoint MonoObject");
+        JointOBJ.transform.SetParent(a.Transform, false);
+        JointOBJ.AddComponent<FixedJoint>().connectedBody = a.Body;
+
+        SpringJoint joint = JointOBJ.AddComponent<SpringJoint>();
+        joint.minDistance = (float)args[4];
+        joint.damper = 30f;
+        joint.spring = 10f;
+        joint.massScale = 12f;
+        joint.autoConfigureConnectedAnchor = false;
+        joint.connectedBody = b.Body;
+
+        AddLine(JointOBJ, JointOBJ, b.Transform.gameObject);
+        Link(tagA, tagB);
+        return JointOBJ;
     }
 }
 
@@ -113,210 +94,127 @@ public class SpringLine : MonoBehaviour
 {
     public GameObject pointone;
     public GameObject pointtwo;
-    public bool makeLine = false;
-    public LineRenderer lineRenderer = null;
+    public LineRenderer lineRenderer;
 
-    void Update()
+    void LateUpdate()
     {
-        if (lineRenderer == null && makeLine)
+        if (pointone == null || pointtwo == null)
         {
-            lineRenderer = pointone.gameObject.AddComponent<LineRenderer>();
-            lineRenderer.material = new Material(Shader.Find("Sprites/Default"));
-            lineRenderer.startColor = Color.grey;
-            lineRenderer.endColor = Color.grey;
-            lineRenderer.startWidth = 0.02f;
-            lineRenderer.endWidth = 0.02f;
-            lineRenderer.positionCount = 1;
-            lineRenderer.SetPosition(0, pointone.transform.position);
-        }
-        else
-        {
-            if (makeLine)
-            {
-                lineRenderer.SetPosition(0, pointone.transform.position);
-                if (pointtwo != null)
-                {
-                    if (lineRenderer.positionCount == 1)
-                    {
-                        lineRenderer.positionCount = 2;
-                    }
-                    lineRenderer.SetPosition(1, pointtwo.transform.position);
-                }
-            }
+            foreach (SpringJoint joint in GetComponents<SpringJoint>()) Destroy(joint);
+            Destroy(lineRenderer);
+            Destroy(this);
+            return;
         }
         lineRenderer.SetPosition(0, pointone.transform.position);
         lineRenderer.SetPosition(1, pointtwo.transform.position);
     }
 }
 
-public class WeldManager : MonoBehaviour
+public class WeldManager : JoinTool
 {
-    public bool primaryDown, canPlace, editMode, BasePlaced;
-    public GameObject baseHit, Cursor;
+    public void Awake() => SandboxObjects.RegisterFactory("Weld", (point, normal, args) => CreateWeld(args));
 
-    void Update()
+    protected override void Join(NetworkedMonoObject a, int partA, NetworkedMonoObject b, int partB)
     {
-        RaycastHit hitInfo = RefCache.Hit;
-
-        if (Cursor != null)
-        {
-            Cursor.transform.position = hitInfo.point;
-            primaryDown = InputHandling.RightPrimary;
-
-            bool isAllowed = hitInfo.transform.gameObject.name.Contains("MonoObject") && hitInfo.collider != null && hitInfo.collider.attachedRigidbody != null;
-            Cursor.GetComponent<Renderer>().material.color = isAllowed ? new Color(0.392f, 0.722f, 0.820f, 0.4509804f) : new Color(0.8314f, 0.2471f, 0.1569f, 0.4509804f);
-
-            if (primaryDown)
-            {
-                if (canPlace && isAllowed && RefCache.HitExists)
-                {
-                    PlaceJoint(hitInfo);
-
-                    HapticManager.Haptic(HapticManager.HapticType.Create);
-                    canPlace = false;
-                }
-            }
-            else
-            {
-                canPlace = true;
-            }
-        }
-        else
-        {
-            if (editMode)
-            {
-                Cursor = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Cursor.transform.localScale = new Vector3(0.2f, 0.2f, 0.2f);
-                Cursor.GetComponent<Renderer>().material = new Material(RefCache.Selection);
-
-                Destroy(Cursor.GetComponent<SphereCollider>());
-            }
-            else if (Cursor)
-            {
-                Destroy(Cursor.gameObject);
-            }
-        }
-        if (!editMode && Cursor)
-        {
-            Destroy(Cursor.gameObject);
-        }
+        Rigidbody from = a.Parts[partA].Body, to = b.Parts[partB].Body;
+        Quaternion toLocal = Quaternion.Inverse(from.rotation);
+        SandboxNetworking.Spawn("Weld", from.position, Vector3.up, a.Id, partA, b.Id, partB,
+            toLocal * (to.position - from.position), toLocal * to.rotation);
     }
 
-    void PlaceJoint(RaycastHit hit)
+    private static GameObject CreateWeld(object[] args)
     {
-        if (!BasePlaced)
-        {
-            baseHit = hit.transform.gameObject;
-            BasePlaced = true;
-        }
-        else
-        {
-            if (baseHit.GetInstanceID() != hit.transform.gameObject.GetInstanceID())
-            {
-                FixedJoint joint = hit.transform.gameObject.AddComponent<FixedJoint>();
-                joint.connectedBody = hit.collider.attachedRigidbody;
-                joint.autoConfigureConnectedAnchor = true;
-            }
-            BasePlaced = false;
-        }
+        if (!SandboxObjects.TryGetPart(args[0], args[1], out var tagA, out var a)) return null;
+        if (!SandboxObjects.TryGetPart(args[2], args[3], out var tagB, out var b)) return null;
+
+        GameObject obj = new GameObject("MSWeld");
+        obj.transform.SetParent(a.Transform, false);
+
+        Vector3 position = b.Transform.position;
+        Quaternion rotation = b.Transform.rotation;
+        b.Transform.SetPositionAndRotation(a.Transform.position + a.Transform.rotation * (Vector3)args[4], a.Transform.rotation * (Quaternion)args[5]);
+        Physics.SyncTransforms();
+        FixedJoint joint = a.Transform.gameObject.AddComponent<FixedJoint>();
+        joint.connectedBody = b.Body;
+        b.Transform.SetPositionAndRotation(position, rotation);
+        Physics.SyncTransforms();
+
+        Weld weld = obj.AddComponent<Weld>();
+        weld.Joint = joint;
+        weld.Other = b.Body;
+        Link(tagA, tagB);
+        return obj;
     }
 }
 
-public class BalloonManager : MonoBehaviour
+public class Weld : MonoBehaviour
 {
-    public List<GameObject> objectList = new List<GameObject>();
+    public FixedJoint Joint;
+    public Rigidbody Other;
 
+    private void Update()
+    {
+        if (Other == null) Destroy(gameObject);
+    }
+
+    private void OnDestroy()
+    {
+        if (Joint != null) Destroy(Joint);
+    }
+}
+
+public class BalloonManager : TargetTool
+{
     public float balloonPower = 2f;
-    public float maxSpeed = 1.5f;
+    public GameObject Balloon;
 
-    public bool primaryDown, editMode, canPlace;
-    public GameObject Cursor, itemsFolder, Balloon;
+    public void Awake() => SandboxObjects.RegisterFactory("Balloon", (point, normal, args) => CreateBalloon(args));
 
-    public void Start()
+    protected override void Use(NetworkedMonoObject target, int part, RaycastHit hit)
     {
-        itemsFolder = gameObject;
+        SandboxNetworking.TakeOwnership(target);
+        Vector3 position = hit.point + Vector3.up * 0.3f + Vector3.forward / 3f;
+        SandboxNetworking.Spawn("Balloon", position, Vector3.up, target.Id, part, target.Parts[part].Transform.InverseTransformPoint(position));
     }
 
-    public void Update()
+    private GameObject CreateBalloon(object[] args)
     {
-        if (editMode)
-        {
-            if (!Cursor)
-            {
-                Cursor = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                Cursor.transform.localScale = new Vector3(0.2f, 0.2f, 0.2f);
-                Cursor.GetComponent<Renderer>().material = new Material(RefCache.Selection);
-                Destroy(Cursor.GetComponent<SphereCollider>());
-            }
+        if (!SandboxObjects.TryGetPart(args[0], args[1], out var target, out var part)) return null;
 
-            RaycastHit hitInfo = RefCache.Hit;
-            Cursor.transform.position = hitInfo.point;
+        GameObject BalloonOBJ = Instantiate(Balloon);
+        BalloonOBJ.layer = 8;
+        BalloonOBJ.name = "Balloon MonoObject";
+        BalloonOBJ.transform.SetParent(RefCache.SandboxContainer.transform, false);
+        BalloonOBJ.transform.localScale = new Vector3(0.3f, 0.3f, 0.3f);
+        BalloonOBJ.transform.position = part.Transform.TransformPoint((Vector3)args[2]);
 
-            bool isAllowed = hitInfo.collider != null && hitInfo.collider.attachedRigidbody != null && hitInfo.transform.gameObject.name.Contains("MonoObject");
-            Cursor.GetComponent<Renderer>().material.color = isAllowed ? new Color(0.392f, 0.722f, 0.820f, 0.4509804f) : new Color(0.8314f, 0.2471f, 0.1569f, 0.4509804f);
+        BalloonOBJ.AddComponent<Balloon>().power = balloonPower;
+        JoinTool.AddLine(BalloonOBJ, BalloonOBJ.transform.GetChild(0).gameObject, part.Transform.gameObject);
+        SpringJoint joint = BalloonOBJ.AddComponent<SpringJoint>();
+        joint.maxDistance = 0f;
+        joint.spring = 20f;
+        joint.damper = 10f;
+        joint.connectedBody = part.Body;
+        BalloonOBJ.GetComponent<Rigidbody>().constraints = RigidbodyConstraints.FreezeRotation;
 
-            primaryDown = InputHandling.RightPrimary;
-            if (primaryDown)
-            {
-                if (canPlace && isAllowed && RefCache.HitExists)
-                {
-                    foreach (Transform child in hitInfo.transform)
-                    {
-                        if (child.name.Contains("Balloon MonoObject"))
-                        {
-                            return;
-                        }
-                    }
-
-                    GameObject BalloonOBJ = Instantiate(Balloon);
-                    BalloonOBJ.layer = 8;
-                    BalloonOBJ.name = "Balloon MonoObject";
-                    objectList.Add(BalloonOBJ);
-                    BalloonOBJ.transform.parent = itemsFolder.transform;
-                    BalloonOBJ.transform.localScale = new Vector3(0.3f, 0.3f, 0.3f);
-                    BalloonOBJ.transform.position = hitInfo.point + (Vector3.up * 0.3f) + Cursor.transform.forward / 3f;
-
-                    Balloon balloonScript = BalloonOBJ.AddComponent<Balloon>();
-                    LineRenderer lineRenderer = BalloonOBJ.gameObject.AddComponent<LineRenderer>();
-                    lineRenderer.material = new Material(Shader.Find("Sprites/Default"));
-                    lineRenderer.startColor = Color.white;
-                    lineRenderer.endColor = Color.white;
-                    lineRenderer.startWidth = 0.012f;
-                    lineRenderer.endWidth = 0.012f;
-                    lineRenderer.positionCount = 2;
-
-                    SpringLine line = BalloonOBJ.AddComponent<SpringLine>();
-                    line.makeLine = false;
-                    line.lineRenderer = lineRenderer;
-                    line.pointone = BalloonOBJ.transform.GetChild(0).gameObject;
-                    line.pointtwo = hitInfo.transform.gameObject;
-                    SpringJoint joint = BalloonOBJ.AddComponent<SpringJoint>();
-                    joint.maxDistance = 0f;
-                    joint.spring = 20f;
-                    joint.damper = 10f;
-                    joint.connectedBody = hitInfo.collider.attachedRigidbody;
-                    balloonScript.power = balloonPower;
-
-                    BalloonOBJ.GetComponent<Rigidbody>().constraints = RigidbodyConstraints.FreezeRotation;
-                    HapticManager.Haptic(HapticManager.HapticType.Create);
-                    canPlace = false;
-                }
-            }
-            else
-            {
-                canPlace = true;
-            }
-        }
-        else
-        {
-            if (Cursor != null)
-            {
-                Destroy(Cursor);
-            }
-        }
+        BalloonOBJ.AddComponent<BalloonLink>().Target = target;
+        return BalloonOBJ;
     }
-
 }
+
+public class BalloonLink : MonoBehaviour
+{
+    public NetworkedMonoObject Target;
+
+    private void Start()
+    {
+        NetworkedMonoObject balloon = GetComponent<NetworkedMonoObject>();
+        if (Target == null) return;
+        Target.Links.Add(balloon);
+        balloon.Links.Add(Target);
+    }
+}
+
 public class Balloon : MonoBehaviour
 {
     public float power;
@@ -329,6 +227,8 @@ public class Balloon : MonoBehaviour
 
     private void FixedUpdate()
     {
+        if (gameObject.GetComponent<Rigidbody>().isKinematic) return;
+
         Vector3 newVelocity = gameObject.GetComponent<Rigidbody>().velocity.normalized;
         newVelocity *= maxSpeed;
         gameObject.GetComponent<Rigidbody>().velocity = newVelocity;
@@ -338,7 +238,6 @@ public class Balloon : MonoBehaviour
 
 public class BoneSphere : MonoBehaviour
 {
-
     [Header("Bones")]
     public GameObject root = null;
     public GameObject x = null;

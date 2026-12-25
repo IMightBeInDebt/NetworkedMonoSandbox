@@ -5,7 +5,6 @@ namespace MonoSandbox.Behaviours.Managers;
 
 public class SettingsManager
 {
-    // ------------- fly speeds -------------- \\
     public static void SlowFly()
     {
         ModsManager.ActualFlySpeed = 4f;
@@ -23,9 +22,6 @@ public class SettingsManager
         ModsManager.ActualFlySpeed = 15f;
         ModsManager.acceleration = 0.4f;
     }
-    // ------------- fly speeds -------------- \\
-    
-    // ------------- speedboost -------------- \\
 
     public static void SmallSpeedboost()
     {
@@ -41,5 +37,4 @@ public class SettingsManager
     {
         ModsManager.speedboost = 15.5f;
     }
-    // ------------- speedboost -------------- \\
 }

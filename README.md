@@ -27,7 +27,7 @@ A mod for Gorilla Tag that adds Garry's mod things into Gorilla Tag (but network
 
 # Dependencies
 
-- Utilla 1.7.0 or later
+- GorillaLibrary
 - BepInEx 5.4 or later
 - Gorilla Tag
 

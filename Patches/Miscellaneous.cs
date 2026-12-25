@@ -55,7 +55,6 @@ namespace MonoSandbox.Patches
     {
         private static bool Prefix(PhotonMessageInfoWrapped infoWrapped, string rpcFunction)
         {
-            // Debug.Log(info.Sender.NickName + " sent rpc: " + rpcFunction);
             return false;
         }
     }
