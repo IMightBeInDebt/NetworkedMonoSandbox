@@ -34,7 +34,8 @@ A mod for Gorilla Tag that adds Garry's mod things into Gorilla Tag (but network
 ---
 
 ## Credits
-- Ragdoll Mod: @InoxiGtag
+- Ragdoll Mod: InoxiGtag
+- Discord RPC and Tripple T: immcrab
 - Originally Made By: Monosphere
 
 ---
