@@ -8,7 +8,7 @@ A mod for Gorilla Tag that adds Garry's mod things into Gorilla Tag (but network
 # Controls
 - Open Settings: Z **(PC)**
 - Open Menu: X **(VR)**
-- Ragdoll: Y **(VR)**
+- Ragdoll: Left Stick Press **(VR)**
 - Place: A **(VR)**
 - Activate: B **(VR)**
 - Use/Shoot: Right Trigger **(VR)**

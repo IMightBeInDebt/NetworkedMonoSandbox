@@ -257,7 +257,7 @@ public class BoneSphere : MonoBehaviour
     public float RigidbodyMass = 0.5f;
     public bool ViewLines = true;
 
-    private void Start()
+    private void Awake()
     {
         root = transform.GetChild(0).GetChild(0).gameObject;
         x = transform.GetChild(0).GetChild(1).gameObject;

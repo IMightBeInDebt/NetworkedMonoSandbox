@@ -33,6 +33,7 @@ public class Main : BaseUnityPlugin
   public bool IsSteam;
   public float endDeathSoundTime = -1f;
   public bool lastLeftHeld;
+  private float nextRagdollTime;
   public GameObject ui;
   public Coroutine uiCoroutine;
   public static Vector3 startForward;
@@ -212,11 +213,6 @@ public class Main : BaseUnityPlugin
     return world - GorillaTagger.Instance.bodyCollider.transform.position + GorillaTagger.Instance.transform.position;
   }
 
-  public bool GetLeftSecondaryDown()
-  {
-    return InputHandling.LeftSecondary;
-  }
-
   public IEnumerator ShowGModUI()
   {
     this.ui = Plugin.LoadAsset("UI");
@@ -249,9 +245,10 @@ public class Main : BaseUnityPlugin
       this.IsSteam = Traverse.Create((object) PlayFabAuthenticator.instance).Field("platform").GetValue().ToString().ToLower() == "steam";
     }
     this.TrackVelocity();
-    bool flag = this.GetLeftSecondaryDown() || UnityInput.Current.GetKey(KeyCode.B);
-    if (flag && MonoSandbox.Plugin.InRoom && !this.lastLeftHeld || flag && MonoSandbox.Plugin.OverrideUtilla && !this.lastLeftHeld)
+    bool flag = InputHandling.leftJoystickDown || UnityInput.Current.GetKey(KeyCode.B);
+    if (flag && !this.lastLeftHeld && Time.time >= this.nextRagdollTime && (MonoSandbox.Plugin.InRoom || MonoSandbox.Plugin.OverrideUtilla))
     {
+      this.nextRagdollTime = Time.time + 0.5f;
       Plugin.isDead = !Plugin.isDead;
       if (Plugin.isDead)
         this.Die();

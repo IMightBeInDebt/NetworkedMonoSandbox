@@ -66,6 +66,8 @@ namespace MonoSandbox.Networking
 
         public static bool IsThrusting(int actor) => remotes.TryGetValue(actor, out Remote remote) && remote.State.Thrusting;
 
+        public static IEnumerable<VRRig> Rigs => remotes.Values.Select(remote => remote.Rig);
+
         public static GameObject HeldBy(int actor, int item) =>
             remotes.TryGetValue(actor, out Remote remote) && remote.HeldItem == item ? remote.Held : null;
 
@@ -156,7 +158,20 @@ namespace MonoSandbox.Networking
             if (remote.Held != null)
             {
                 if (state.Item == HeldItems.ToolGun) HeldItems.SetToolColor(remote.Held, state.ColorPosition);
-                else if (state.Item == HeldItems.PhysGun) HeldItems.SetPhysGunActive(remote.Held, state.Grabbing);
+                else if (state.Item == HeldItems.PhysGun)
+                {
+                    HeldItems.SetPhysGunActive(remote.Held, state.Grabbing);
+                    PhysGunBeam beam = remote.Held.GetComponent<PhysGunBeam>();
+                    NetworkedMonoObject grabbed = state.Grabbing
+                        ? SandboxObjects.All.FirstOrDefault(t => t.Held && t.Owner == player.ActorNumber && t.Parts != null && t.Parts.Length > 0)
+                        : null;
+                    if (grabbed == null) beam.PointAt(rightPalm, PhysGunBeam.Aim(rightPalm, out RaycastHit hit), hit);
+                    else
+                    {
+                        beam.Grabbing = true;
+                        beam.End = grabbed.Parts[0].Transform.position;
+                    }
+                }
             }
 
             if (remote.Menu == null)

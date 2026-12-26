@@ -8,6 +8,7 @@ namespace MonoSandbox
 
         public static bool HitExists;
         public static RaycastHit Hit;
+        public static LayerMask AimMask;
 
         public static Material Default, Selection;
         public static AudioClip PageSelection, ItemSelection;

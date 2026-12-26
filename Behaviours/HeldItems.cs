@@ -7,6 +7,7 @@ namespace MonoSandbox.Behaviours
     public static class HeldItems
     {
         public const int None = -1, ToolGun = 6, Hammer = 8, Grenade = 9, PhysGun = 10;
+        private const float PhysGunSize = 2f;
 
         public static readonly GameObject[] Models = new GameObject[11];
         public static Texture2D PhysGunIdle, PhysGunActive;
@@ -49,7 +50,9 @@ namespace MonoSandbox.Behaviours
                     break;
                 case PhysGun:
                     t.localRotation = Quaternion.LookRotation(Vector3.up, Vector3.back);
-                    t.localPosition = new Vector3(-0.02f, 0f, 0.035f) - t.localRotation * new Vector3(-0.11f, 0.035f, 0.575f);
+                    t.localScale *= PhysGunSize;
+                    t.localPosition = new Vector3(-0.02f, 0f, 0.035f) - t.localRotation * new Vector3(-0.11f, 0.035f, 0.575f) * PhysGunSize;
+                    held.AddComponent<PhysGunBeam>();
                     SetPhysGunActive(held, false);
                     break;
             }

@@ -35,7 +35,7 @@ namespace MonoSandbox.Behaviours
             }
 
             if (cursor.activeSelf != RefCache.HitExists) cursor.SetActive(RefCache.HitExists);
-            bool allowed = SandboxObjects.TryGetPointedAt(out NetworkedMonoObject target, out int part);
+            bool allowed = SandboxObjects.TryGetPointedAt(RefCache.Hit, out NetworkedMonoObject target, out int part);
             if (RefCache.HitExists)
             {
                 cursor.transform.position = RefCache.Hit.point;

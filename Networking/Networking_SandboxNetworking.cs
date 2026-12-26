@@ -173,6 +173,7 @@ namespace MonoSandbox.Networking
             if (!Plugin.InRoom || !SandboxNet.TryDecode(photonEvent.Code, out SandboxEventCode code)) return;
             Player sender = PhotonNetwork.CurrentRoom?.GetPlayer(photonEvent.Sender);
             if (!SandboxNet.PlayerHasSandbox(sender)) return;
+            NetLog.Received(photonEvent.Sender, code);
 
             try { Handle(code, sender, photonEvent.CustomData); }
             catch (Exception e) { Plugin.Log.LogWarning($"Ignored a bad {code} event from player {photonEvent.Sender}: {e.Message}"); }

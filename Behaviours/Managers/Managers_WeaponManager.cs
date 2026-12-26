@@ -362,6 +362,7 @@ public class PhysGunManager : MonoBehaviour
     private FixedJoint joint;
     private NetworkedMonoObject grabbed;
     private int grabbedPart = -1;
+    private Vector3 grabPoint;
     private bool canFreeze, canGrab;
 
     void Update()
@@ -392,23 +393,28 @@ public class PhysGunManager : MonoBehaviour
         if (grabbedPart >= 0 && (grabbed == null || !grabbed.IsMine || grabbed.Dead)) Release();
 
         bool trigger = InputHandling.RightTrigger > 0.6f;
-        bool allowed = SandboxObjects.TryGetPointedAt(out NetworkedMonoObject target, out int part);
-        cursor.SetActive(!trigger && RefCache.HitExists);
-        cursor.transform.position = RefCache.Hit.point;
+        Transform hand = RefCache.RHand.transform;
+        bool hitExists = PhysGunBeam.Aim(hand, out RaycastHit hit);
+        bool allowed = SandboxObjects.TryGetPointedAt(hit, out NetworkedMonoObject target, out int part);
+        cursor.SetActive(!trigger && hitExists);
+        cursor.transform.position = hit.point;
         cursor.GetComponent<Renderer>().material.color = allowed ? new Color(0f, 1f, 1f, 0.4509804f) : new Color(1f, 0f, 0f, 0.4509804f);
 
+        PhysGunBeam beam = gun.GetComponent<PhysGunBeam>();
         if (!trigger)
         {
             Release();
             canGrab = true;
-            return;
         }
+        else if (grabbed == null && canGrab && allowed) Grab(target, part, hit.point);
 
         if (grabbed == null)
         {
-            if (canGrab && allowed) Grab(target, part);
+            beam.PointAt(hand, hitExists, hit);
             return;
         }
+        beam.Grabbing = true;
+        beam.End = grabbed.Parts[grabbedPart].Transform.TransformPoint(grabPoint);
 
         if (!InputHandling.RightPrimary) canFreeze = true;
         else if (canFreeze)
@@ -422,7 +428,7 @@ public class PhysGunManager : MonoBehaviour
         if (Mathf.Abs(reel) > 0.1f) anchor.transform.localPosition += Vector3.up * (reel * Time.deltaTime);
     }
 
-    private void Grab(NetworkedMonoObject target, int part)
+    private void Grab(NetworkedMonoObject target, int part, Vector3 point)
     {
         canGrab = false;
         SandboxNetworking.TakeOwnership(target);
@@ -435,6 +441,7 @@ public class PhysGunManager : MonoBehaviour
 
         grabbed = target;
         grabbedPart = part;
+        grabPoint = target.Parts[part].Transform.InverseTransformPoint(point);
         joint = anchor.gameObject.AddComponent<FixedJoint>();
         joint.connectedBody = target.Parts[part].Body;
         HeldItems.SetPhysGunActive(gun, true);
@@ -443,7 +450,7 @@ public class PhysGunManager : MonoBehaviour
     private void Release()
     {
         if (grabbedPart < 0) return;
-        if (grabbed != null && grabbed.IsMine) grabbed.Held = false;
+        if (grabbed != null && grabbed.IsMine) grabbed.Throw();
         grabbed = null;
         grabbedPart = -1;
         if (joint != null) Destroy(joint);

@@ -12,7 +12,7 @@ namespace MonoSandbox.Behaviours.UI
             bool wasOn = IsActive;
             _list.ClearMain();
             _list.PlayAudio(true);
-            if (!wasOn) _list.GetArray(_pageIndex)[_buttonIndex] = true;
+            _list.GetArray(_pageIndex)[_buttonIndex] = !wasOn;
         }
     }
 }

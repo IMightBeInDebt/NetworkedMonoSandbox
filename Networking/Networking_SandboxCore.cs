@@ -33,6 +33,7 @@ namespace MonoSandbox.Networking
         private const string PropSandboxOn = "MM_SandboxOn";
         private const string PropProtocol = "MM_Net";
         private const string PropState = "MM_State";
+        private const string PropBuild = "MM_Build";
         private const int Protocol = 2;
 
         public static int LocalActor => PhotonNetwork.LocalPlayer.ActorNumber;
@@ -51,6 +52,7 @@ namespace MonoSandbox.Networking
                 { PropSandboxOn, sandboxEnabled },
                 { PropProtocol, sandboxEnabled ? (object)Protocol : null },
                 { PropState, sandboxEnabled ? (object)0 : null },
+                { PropBuild, sandboxEnabled ? PluginInfo.Version : null },
             });
         }
 
@@ -96,6 +98,7 @@ namespace MonoSandbox.Networking
         }
 
         private const float FollowSpeed = 15f, MaxPrediction = 0.25f, SnapDistance = 3f;
+        private const float ThrowTime = 2f, DrawRange = 10000f;
 
         public int Id;
         public int Owner, OwnerVersion;
@@ -108,7 +111,7 @@ namespace MonoSandbox.Networking
         public Color? Paint;
         public bool Dead;
         public bool Held;
-        internal float NextIdleSend;
+        internal float NextIdleSend, ThrownUntil;
 
         public readonly List<NetworkedMonoObject> Links = new List<NetworkedMonoObject>();
 
@@ -118,6 +121,7 @@ namespace MonoSandbox.Networking
 
         public int Creator => Id >> 16;
         public bool IsMine => Owner == SandboxNet.LocalActor;
+        private bool Pushing => IsMine && (Held || Time.time < ThrownUntil);
 
         public int IndexOf(Rigidbody body) => Parts == null ? -1 : Array.FindIndex(Parts, p => p.Body == body);
 
@@ -129,6 +133,9 @@ namespace MonoSandbox.Networking
                 ApplyOwnership(false);
             }
             if (!IsMine) Follow();
+            else if (Pushing)
+                foreach (Part part in Parts)
+                    if (part.Body != null) part.Velocity = part.Body.linearVelocity;
         }
 
         private void Collect()
@@ -139,12 +146,21 @@ namespace MonoSandbox.Networking
                 foreach (Rigidbody body in GetComponentsInChildren<Rigidbody>(true))
                 {
                     if (body.GetComponentInParent<NetworkedMonoObject>(true) != this) continue;
+                    if (body.gameObject != gameObject) body.gameObject.AddComponent<LimbHit>().Target = this;
                     parts.Add(new Part
                     {
                         Transform = body.transform, Body = body, Gravity = body.useGravity, Constraints = body.constraints,
                         Detection = body.collisionDetectionMode, Kinematic = body.isKinematic,
                     });
-                    body.interpolation = RigidbodyInterpolation.Interpolate;
+                }
+                foreach (Part part in parts)
+                    part.Body.interpolation = parts.Count == 1 ? RigidbodyInterpolation.Interpolate : RigidbodyInterpolation.None;
+                // the game never updates a moving root bone, so skinned meshes hang off something that stays still
+                foreach (SkinnedMeshRenderer mesh in GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    mesh.probeAnchor = mesh.rootBone;
+                    mesh.rootBone = RefCache.SandboxContainer.transform;
+                    mesh.localBounds = new Bounds(Vector3.zero, Vector3.one * DrawRange);
                 }
                 if (parts.Count == 0 && GetComponent<Enemy>() != null) parts.Add(new Part { Transform = transform });
             }
@@ -186,6 +202,24 @@ namespace MonoSandbox.Networking
                     body.isKinematic = true;
                 }
             }
+        }
+
+        public void Throw()
+        {
+            Held = false;
+            ThrownUntil = Time.time + ThrowTime;
+        }
+
+        internal void OnCollisionEnter(Collision collision)
+        {
+            if (!Pushing || collision.rigidbody == null) return;
+            NetworkedMonoObject other = collision.rigidbody.GetComponentInParent<NetworkedMonoObject>();
+            if (other == null || other.IsMine || other.Dead || other.Held || Time.time < other.OwnerChangedAt + 0.5f) return;
+            SandboxNetworking.TakeOwnership(other);
+
+            // the hit was solved against a kinematic body, so replay it now that the other object can move
+            foreach (Part part in Parts)
+                if (part.Body != null && !part.Body.isKinematic) part.Body.linearVelocity = part.Velocity;
         }
 
         internal void Receive(int index, Vector3 position, Quaternion rotation, Vector3 velocity)
@@ -281,6 +315,13 @@ namespace MonoSandbox.Networking
         private void OnDestroy() => SandboxObjects.Forget(this);
     }
 
+    public class LimbHit : MonoBehaviour
+    {
+        public NetworkedMonoObject Target;
+
+        private void OnCollisionEnter(Collision collision) => Target.OnCollisionEnter(collision);
+    }
+
     public delegate GameObject SandboxSpawnFactory(Vector3 point, Vector3 normal, object[] args);
 
     public static class SandboxObjects
@@ -327,13 +368,13 @@ namespace MonoSandbox.Networking
 
         public static void Clear() => objects.Clear();
 
-        public static bool TryGetPointedAt(out NetworkedMonoObject tag, out int part)
+        public static bool TryGetPointedAt(RaycastHit hit, out NetworkedMonoObject tag, out int part)
         {
             tag = null;
             part = -1;
-            if (!RefCache.HitExists || RefCache.Hit.rigidbody == null) return false;
-            tag = RefCache.Hit.rigidbody.GetComponentInParent<NetworkedMonoObject>();
-            part = tag != null && !tag.Dead ? tag.IndexOf(RefCache.Hit.rigidbody) : -1;
+            if (hit.rigidbody == null) return false;
+            tag = hit.rigidbody.GetComponentInParent<NetworkedMonoObject>();
+            part = tag != null && !tag.Dead ? tag.IndexOf(hit.rigidbody) : -1;
             return part >= 0;
         }
 

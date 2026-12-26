@@ -41,8 +41,6 @@ namespace MonoSandbox
         public static bool InRoom;
         private bool _initialized;
 
-        private LayerMask _layerMask;
-
         private AssetBundle _bundle;
         private AssetBundle _bundleExtras;
 
@@ -70,6 +68,7 @@ namespace MonoSandbox
         public WeaponManager weaponManager;
         private HammerManager hammerManager;
         private GrenadeManager grenadeManager;
+        private BoneEsp boneEsp;
         
         internal static ManualLogSource Log;
         internal static TungSettings Settings;
@@ -147,10 +146,13 @@ namespace MonoSandbox
             foreach (var name in Assembly.GetExecutingAssembly().GetManifestResourceNames())
                 Debug.Log("[MonoSandbox] EMBEDDED: " + name);
             
+            VRRig rig = GorillaTagger.Instance.offlineVRRig;
+            RefCache.LHand = rig.leftHandTransform.parent.Find("palm.01.L").gameObject;
+            RefCache.RHand = rig.rightHandTransform.parent.Find("palm.01.R").gameObject;
+
             gameObject.AddComponent<InputHandling>();
 
-            _layerMask = GTPlayer.Instance.locomotionEnabledLayers;
-            _layerMask |= 1 << 8;
+            RefCache.AimMask = GTPlayer.Instance.locomotionEnabledLayers | 1 << 8;
 
             _itemsContainer = new GameObject("ItemFolderMono");
             RefCache.SandboxContainer = _itemsContainer;
@@ -286,6 +288,9 @@ namespace MonoSandbox
             remotePlayers.Grenades = grenadeManager;
             remotePlayers.PhysGun = physGunManager;
 
+            boneEsp = _itemsContainer.AddComponent<BoneEsp>();
+            _itemsContainer.AddComponent<NetLog>();
+
             #endregion
 
             ResetTools();
@@ -314,6 +319,7 @@ namespace MonoSandbox
             _listManager.modsButtons[1] = false;
             _listManager.modsButtons[2] = false;
             _listManager.modsButtons[3] = false;
+            _listManager.modsButtons[SandboxMenu.BoneEspButton] = false;
             tungtunggodsallowthiscreaturetobeenabled = false;
 
             GorillaLocomotion.GTPlayer.Instance.maxJumpSpeed = 6.5f;
@@ -379,6 +385,8 @@ namespace MonoSandbox
             if (!_initialized || _listManager == null)
                 return;
             
+            boneEsp.Enabled = _listManager.modsButtons[SandboxMenu.BoneEspButton];
+
             if (_listManager.modsButtons[0]) // fly
             {
                 ModsManager.Fly();
@@ -407,7 +415,7 @@ namespace MonoSandbox
                 GorillaLocomotion.GTPlayer.Instance.maxJumpSpeed = 6.5f;
             }
 
-            if (GTPlayer.Instance != null) RefCache.HitExists = Physics.Raycast(GTPlayer.Instance.RightHand.controllerTransform.position, GTPlayer.Instance.RightHand.controllerTransform.forward, out RefCache.Hit, 2000, _layerMask);
+            if (GTPlayer.Instance != null) RefCache.HitExists = Physics.Raycast(GTPlayer.Instance.RightHand.controllerTransform.position, GTPlayer.Instance.RightHand.controllerTransform.forward, out RefCache.Hit, 2000, RefCache.AimMask);
 
             #region List
 

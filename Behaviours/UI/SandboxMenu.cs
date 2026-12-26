@@ -15,13 +15,13 @@ namespace MonoSandbox.Behaviours.UI
 
         public int Theme => IsRemote ? _remoteTheme : ThemeManager.Current;
 
-        public bool[] objectButtons = new bool[12], weaponButtons = new bool[12], toolButtons = new bool[8], utilButtons = new bool[10], settingsButtons = new bool[12], modsButtons = new bool[4], nextOrPreviousPageButtons = new bool[0], sideBtnButtons = new bool[4];
+        public bool[] objectButtons = new bool[12], weaponButtons = new bool[12], toolButtons = new bool[8], utilButtons = new bool[10], settingsButtons = new bool[12], modsButtons = new bool[5], nextOrPreviousPageButtons = new bool[0], sideBtnButtons = new bool[4];
         public string[] objectNames = new string[12] { "Box", "Sphere", "Bean", "Crate", "Barrel", "Wheel", "Couch", "Plane", "Entity", "Gorilla", "Bathtub", "Soft Sphere" };
         public string[] weaponNames = new string[12] { "Revolver", "Shotgun", "Rifle", "Sniper", "Melon Cannon", "C4", "Airstrike", "Laser Gun", "Banana Gun", "Mine", "Grenade", "Hammer" };
         public string[] toolNames = new string[8] { "Weld", "Thruster", "Spring", "Gravity Gun", "Colourize", "Freeze", "Toggle Gravity", "Balloon" };
         public string[] utilNames = new string[10] { "Remove All", "Remove Thrusters", "Remove Springs", "Remove Balloons", "Enable Rain", "Disable Rain", "Enable Snow", "Disable Snow", "Summon TT", "Unalive TT"};
         public string[] settingsNames = new string[12] { "Default Theme", "Red Theme", "Purple Theme", "Green Theme", "Speedboost Strength", "Small Boost", "Medium Boost", "Large Boost", "Fly Speeds", "Slow Fly", "Medium Fly", "Fast Fly", };
-        public string[] modsNames = new string[4] { "Fly", "Iron Monke", "Platforms", "Speedboost"};
+        public string[] modsNames = new string[5] { "Fly", "Iron Monke", "Platforms", "Speedboost", "Bone ESP" };
 
         private Canvas _canvas;
         private AudioSource _audioSource;
@@ -149,11 +149,13 @@ namespace MonoSandbox.Behaviours.UI
             toolButtons = new bool[8];
             utilButtons = new bool[10];
             settingsButtons = new bool[12];
-            modsButtons = new bool[4];
+            bool esp = !IsRemote && modsButtons[BoneEspButton];
+            modsButtons = new bool[5];
+            modsButtons[BoneEspButton] = esp;
         }
         public void PlayAudio(bool item) => _audioSource.PlayOneShot(item ? RefCache.ItemSelection : RefCache.PageSelection);
 
-        public const int PageCount = 6;
+        public const int PageCount = 6, BoneEspButton = 4;
 
         public bool[] GetArray(int page) => page switch
         {
